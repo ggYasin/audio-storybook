@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Fonts shipped locally (docs/design.md §3) — Vazirmatn (body) + Baloo Bhaijaan 2 (display).
+   Imported from @fontsource packages so nothing is fetched from a CDN (reachable from Iran). */
+@import "@fontsource-variable/vazirmatn/index.css";
+@import "@fontsource/baloo-bhaijaan-2/400.css";
+@import "@fontsource/baloo-bhaijaan-2/500.css";
+@import "@fontsource/baloo-bhaijaan-2/600.css";
+@import "@fontsource/baloo-bhaijaan-2/700.css";
+@import "@fontsource/baloo-bhaijaan-2/800.css";
+
+:root {
+  /* Color tokens — seeded from docs/design.md §2 */
+  --color-bg-child: #fcf6ec;
+  --color-bg-parent: #f5f2eb;
+  --color-dark-surface: #2b2740;
+  --color-bezel: #2e2721;
+  --color-ink: #463b31;
+  --color-ink-strong: #2f2c28;
+  --color-muted: #9b8e7d;
+  --color-muted-2: #8a7c67;
+  --color-surface: #ffffff;
+  --color-accent: #f6b36a;
+  --color-accent-2: #ef9a45;
+  --color-accent-border: #b98a2b;
+  --color-fill: #efe4d2;
+  --color-fill-2: #f1e7d6;
+  --color-fill-3: #eadfcb;
+  --color-field-border: #eee3d2;
+  --color-hairline: #e9e2d5;
+  --color-tag-bg: #f1e7d6;
+  --color-tag-text: #7c6e59;
+  --color-danger-bg: #f7dad2;
+  --color-danger-text: #c05a3f;
+
+  --font-body: "Vazirmatn Variable", system-ui, sans-serif;
+  --font-display: "Baloo Bhaijaan 2", "Vazirmatn Variable", sans-serif;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  padding: 0;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-body);
+  color: var(--color-ink);
+  /* App is centered in a neutral backdrop; the phone-frame component renders the cream canvas. */
+  background: #ded4c4;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* The Persian display font's numerals look mismatched; force body font for tabular digits. */
+.fa-num {
+  font-family: var(--font-body);
+  font-feature-settings: "ss01";
+}
+
+/* The seek bar is the deliberate LTR exception (design.md §4). */
+.ltr {
+  direction: ltr;
+}
+
+/* Hide scrollbars inside the phone frame for a native-app feel. */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Warm-orange gradient CTA (design.md §5.0 .hcta). */
+.hcta {
+  background: linear-gradient(180deg, var(--color-accent), var(--color-accent-2));
+  color: #fff;
+  box-shadow: 0 10px 24px -8px rgba(239, 154, 69, 0.55);
+}
+.hcta:active {
+  transform: translateY(1px);
+}
+
+/* Range input styled as the LTR seek/scrub bar, filling left→right. */
+.seek {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-fill-3);
+  outline: none;
+}
+.seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--color-accent-2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+.seek::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--color-accent-2);
+  cursor: pointer;
+}

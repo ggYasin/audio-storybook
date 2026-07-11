@@ -1,0 +1,50 @@
+import { NextResponse } from "next/server";
+import { ZodError } from "zod";
+import { isAuthenticated } from "./auth";
+import { MediaError } from "./media";
+
+/** Helpers for route handlers: consistent JSON shapes + Persian error messages. */
+
+export function ok<T>(data: T, init?: ResponseInit) {
+  return NextResponse.json(data, init);
+}
+
+export function jsonError(messageFa: string, status = 400) {
+  // All error text is Persian — no English ever reaches the user (requirements.md §6).
+  return NextResponse.json({ error: messageFa }, { status });
+}
+
+export const UNAUTH = "برای دسترسی باید وارد شوید.";
+export const NOT_FOUND = "موردی پیدا نشد.";
+export const SERVER_ERROR = "خطای سرور رخ داد.";
+
+/** Guard: returns a 401 response if not authenticated, otherwise null. */
+export async function requireAuth(): Promise<NextResponse | null> {
+  if (await isAuthenticated()) return null;
+  return jsonError(UNAUTH, 401);
+}
+
+/** Wrap a handler with auth + uniform error handling. */
+export function withAuth(handler: () => Promise<NextResponse>) {
+  return async (): Promise<NextResponse> => {
+    const denied = await requireAuth();
+    if (denied) return denied;
+    try {
+      return await handler();
+    } catch (err) {
+      return handleError(err);
+    }
+  };
+}
+
+export function handleError(err: unknown): NextResponse {
+  if (err instanceof ZodError) {
+    const first = err.issues[0]?.message || "ورودی نامعتبر است.";
+    return jsonError(first, 422);
+  }
+  if (err instanceof MediaError) {
+    return jsonError(err.message, 422);
+  }
+  console.error(err);
+  return jsonError(SERVER_ERROR, 500);
+}

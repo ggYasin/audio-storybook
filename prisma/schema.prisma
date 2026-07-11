@@ -1,0 +1,111 @@
+// Storybook Audio App — data model (docs/requirements.md §3).
+// Single-user, server-is-source-of-truth. SQLite TEXT columns hold full Persian/Unicode.
+// Every entity carries a stable id + created/updated timestamps + soft-delete (deletedAt).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// A named collection of books (گروه). Themed with a pastel "world" gradient.
+model Group {
+  id        String    @id @default(cuid())
+  name      String
+  // Gradient key identifying the group's "world" theme (e.g. "night", "animals").
+  theme     String    @default("night")
+  // Optional custom art image path (relative to media root); falls back to theme gradient.
+  artPath   String?
+  sortOrder Int       @default(0)
+  books     Book[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([deletedAt])
+}
+
+// A book (کتاب): name, description, cover, ordered pages. Page 1 = rightmost (RTL).
+model Book {
+  id          String    @id @default(cuid())
+  name        String
+  description String    @default("")
+  coverPath   String?
+  sortOrder   Int       @default(0)
+  groupId     String
+  group       Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  pages       Page[]
+  readings    Reading[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([groupId])
+  @@index([deletedAt])
+}
+
+// An ordered page image of a book. `index` is 0-based; index 0 = page ۱ (rightmost).
+model Page {
+  id        String   @id @default(cuid())
+  bookId    String
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  imagePath String
+  index     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([bookId, index])
+  @@index([bookId])
+}
+
+// A person who reads (راوی): name + photo. Referenced by readings as «با صدای …».
+model ReaderProfile {
+  id        String    @id @default(cuid())
+  name      String
+  photoPath String?
+  sortOrder Int       @default(0)
+  readings  Reading[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([deletedAt])
+}
+
+// A recording of a book (خوانش): audio file + reader + per-page sync points.
+model Reading {
+  id          String        @id @default(cuid())
+  bookId      String
+  book        Book          @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  readerId    String
+  reader      ReaderProfile @relation(fields: [readerId], references: [id])
+  audioPath   String
+  // Total playable duration in seconds (after trim).
+  durationSec Float         @default(0)
+  syncPoints  SyncPoint[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+
+  @@index([bookId])
+  @@index([readerId])
+  @@index([deletedAt])
+}
+
+// One timestamp per page for a reading: when to turn to page `pageIndex`.
+model SyncPoint {
+  id         String   @id @default(cuid())
+  readingId  String
+  reading    Reading  @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  pageIndex  Int
+  // Seconds from the (trimmed) start of the audio at which this page should appear.
+  timeSec    Float
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([readingId, pageIndex])
+  @@index([readingId])
+}

@@ -1,0 +1,17 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - PERSISTENT_STORAGE_PATH=/storage
+      - SEED_DATABASE=true # Set to "true" to seed the database with demo data on first startup if empty
+      - APP_USERNAME=parent
+      - APP_PASSWORD=changeme
+      - SESSION_SECRET=insecure-default-secret-please-change-in-production-1234567890
+    volumes:
+      # Mount the local ./data directory to /storage in the container.
+      # This allows persisting the SQLite DB and media files across container restarts,
+      # and aligns with the gitignored ./data directory on the host.
+      - ./data:/storage
+    restart: unless-stopped
