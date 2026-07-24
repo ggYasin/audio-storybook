@@ -136,6 +136,10 @@ export const t = {
   // Loading / errors
   loading: "در حال بارگذاری…",
   genericError: "خطایی رخ داد. دوباره تلاش کنید.",
+  errorTitle: "مشکلی پیش آمد",
+  errorHint: "متأسفانه خطایی در اجرای برنامه رخ داد.",
+  pageNotFound: "صفحه پیدا نشد",
+  pageNotFoundHint: "صفحه‌ای که به دنبال آن بودید وجود ندارد یا منتقل شده است.",
   saved: "ذخیره شد",
 
   // Sub-lines
