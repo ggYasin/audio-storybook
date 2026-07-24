@@ -17,15 +17,15 @@ export async function GET(
   const { path: segments } = await params;
   const relPath = segments.join("/");
   const abs = resolveMediaPath(relPath);
-  if (!abs) return new Response("Not found", { status: 404 });
+  if (!abs) return new Response("فایل پیدا نشد.", { status: 404 });
 
   let stat;
   try {
     stat = await fs.stat(abs);
   } catch {
-    return new Response("Not found", { status: 404 });
+    return new Response("فایل پیدا نشد.", { status: 404 });
   }
-  if (!stat.isFile()) return new Response("Not found", { status: 404 });
+  if (!stat.isFile()) return new Response("فایل پیدا نشد.", { status: 404 });
 
   const contentType = contentTypeForPath(relPath);
   const total = stat.size;
@@ -37,7 +37,7 @@ export async function GET(
       const start = match[1] ? parseInt(match[1], 10) : 0;
       const end = match[2] ? parseInt(match[2], 10) : total - 1;
       if (start >= total || start > end) {
-        return new Response("Range Not Satisfiable", {
+        return new Response("بازهٔ درخواستی معتبر نیست.", {
           status: 416,
           headers: { "Content-Range": `bytes */${total}` },
         });

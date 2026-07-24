@@ -1,17 +1,23 @@
 services:
   app:
+    image: ${STORYBOOK_IMAGE:-storybook-audio-app:local}
     build: .
     ports:
-      - "3000:3000"
+      - "${HOST_PORT:-4000}:3000"
     environment:
-      - PERSISTENT_STORAGE_PATH=/storage
-      - SEED_DATABASE=true # Set to "true" to seed the database with demo data on first startup if empty
-      - APP_USERNAME=parent
-      - APP_PASSWORD=changeme
-      - SESSION_SECRET=insecure-default-secret-please-change-in-production-1234567890
+      PERSISTENT_STORAGE_PATH: /storage
+      SEED_DATABASE: ${SEED_DATABASE:-false}
+      APP_USERNAME: ${APP_USERNAME:?Set APP_USERNAME in an ignored env file}
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in an ignored env file}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in an ignored env file}
     volumes:
-      # Mount the local ./data directory to /storage in the container.
-      # This allows persisting the SQLite DB and media files across container restarts,
-      # and aligns with the gitignored ./data directory on the host.
-      - ./data:/storage
+      - ${STORAGE_PATH:-./data}:/storage
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -qO- http://127.0.0.1:3000/api/health | grep -q 'آماده'
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped

@@ -2,9 +2,9 @@
 
 import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, Mic } from "lucide-react";
+import { Check, ChevronLeft, Mic, Trash2 } from "lucide-react";
 import { Screen, Content, Header, BackButton, Loading, CTAButton } from "@/components/ui";
-import { PhotoSheet } from "@/components/overlays";
+import { ConfirmDialog, PhotoSheet } from "@/components/overlays";
 import { TextField, TextArea, FieldLabel, Num } from "@/components/forms";
 import { BookCover } from "@/components/BookCover";
 import { SortablePageGrid } from "@/components/SortablePageGrid";
@@ -14,6 +14,7 @@ import {
   useUploadCover,
   useAddPages,
   useReorderPages,
+  useDeleteBook,
   useDeletePage,
 } from "@/lib/hooks";
 import { t } from "@/lib/strings";
@@ -27,12 +28,14 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
   const uploadCover = useUploadCover();
   const addPages = useAddPages();
   const reorderPages = useReorderPages();
+  const deleteBook = useDeleteBook(book?.groupId);
   const deletePage = useDeletePage(bookId);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [coverSheet, setCoverSheet] = useState(false);
   const [pagesSheet, setPagesSheet] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const initialized = useRef(false);
 
@@ -138,6 +141,14 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
         <CTAButton onClick={save} loading={updateBook.isPending}>
           {t.save}
         </CTAButton>
+        <button
+          type="button"
+          onClick={() => setDeleteOpen(true)}
+          className="mt-3 flex h-[50px] w-full items-center justify-center gap-2 rounded-pill border-2 border-danger-text bg-surface font-bold text-danger-text active:scale-[0.99]"
+        >
+          <Trash2 className="h-5 w-5" />
+          {t.delete}
+        </button>
       </div>
 
       <PhotoSheet
@@ -150,6 +161,21 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
         onClose={() => setPagesSheet(false)}
         multiple
         onPicked={(files) => addPages.mutate({ id: bookId, files })}
+      />
+      <ConfirmDialog
+        open={deleteOpen}
+        title={t.deleteBookTitle}
+        message={
+          <>
+            «{book.name}» {t.deleteForever}
+          </>
+        }
+        loading={deleteBook.isPending}
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={async () => {
+          await deleteBook.mutateAsync(bookId);
+          router.replace(`/parent/g/${book.groupId}`);
+        }}
       />
     </Screen>
   );

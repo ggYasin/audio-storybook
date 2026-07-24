@@ -13,10 +13,16 @@ next-env.d.ts
 
 # data (SQLite DB + uploaded media live here at runtime — never commit)
 /data
+/.e2e-data
 
 # env
 .env
 .env*.local
+.env.docker
+
+# test artifacts
+/playwright-report/
+/test-results/
 
 # misc
 .DS_Store

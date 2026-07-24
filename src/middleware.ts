@@ -10,7 +10,7 @@ import { jwtVerify } from "jose";
 const SESSION_COOKIE = "sb_session";
 
 const PUBLIC_PATHS = ["/login"];
-const PUBLIC_API = ["/api/auth/login"];
+const PUBLIC_API = ["/api/auth/login", "/api/health"];
 // Browser-requested metadata assets that must load before sign-in.
 const PUBLIC_ASSETS = ["/manifest.webmanifest", "/icon.svg"];
 

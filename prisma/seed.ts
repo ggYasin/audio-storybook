@@ -93,13 +93,18 @@ function toneWav(seconds: number): Buffer {
 async function main() {
   console.log("Seeding demo data…");
 
-  // Fresh start (hard delete everything for a clean seed).
-  await prisma.syncPoint.deleteMany();
-  await prisma.reading.deleteMany();
-  await prisma.page.deleteMany();
-  await prisma.book.deleteMany();
-  await prisma.group.deleteMany();
-  await prisma.readerProfile.deleteMany();
+  // Never replace operator content. Container startup already seeds only a brand-new DB, and this
+  // guard also makes a manual `db:seed` invocation safe and idempotent.
+  const [groupsCount, booksCount, readersCount, readingsCount] = await Promise.all([
+    prisma.group.count(),
+    prisma.book.count(),
+    prisma.readerProfile.count(),
+    prisma.reading.count(),
+  ]);
+  if (groupsCount + booksCount + readersCount + readingsCount > 0) {
+    console.log("Database already contains content; demo seed skipped without changing existing data.");
+    return;
+  }
 
   const groupsData = [
     { name: "قصه‌های شب", theme: "night" },
