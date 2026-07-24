@@ -98,9 +98,12 @@ export async function saveMedia(kind: MediaKind, file: File): Promise<string> {
 
 /** Resolve a stored relative path to an absolute path, guarding against traversal. */
 export function resolveMediaPath(relPath: string): string | null {
-  const normalized = path.posix.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, "");
-  const abs = path.join(MEDIA_ROOT, normalized);
-  if (!abs.startsWith(MEDIA_ROOT + path.sep)) return null;
+  if (!relPath || relPath.includes("\0") || path.isAbsolute(relPath)) return null;
+  const normalized = relPath.replace(/\\/g, "/");
+  if (path.isAbsolute(normalized)) return null;
+  const abs = path.resolve(MEDIA_ROOT, normalized);
+  const rootPrefix = MEDIA_ROOT.endsWith(path.sep) ? MEDIA_ROOT : MEDIA_ROOT + path.sep;
+  if (!abs.startsWith(rootPrefix)) return null;
   return abs;
 }
 
