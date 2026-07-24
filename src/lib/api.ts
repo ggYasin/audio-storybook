@@ -45,6 +45,15 @@ export function handleError(err: unknown): NextResponse {
   if (err instanceof MediaError) {
     return jsonError(err.message, 422);
   }
-  console.error(err);
+
+  // Structured JSON error logging for server diagnostics
+  const errorObj = {
+    timestamp: new Date().toISOString(),
+    name: err instanceof Error ? err.name : "UnknownError",
+    message: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+  };
+  console.error("[API_ERROR]", JSON.stringify(errorObj));
+
   return jsonError(SERVER_ERROR, 500);
 }
