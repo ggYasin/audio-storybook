@@ -1,7 +1,5 @@
 FROM node:20-alpine AS builder
 
-RUN apk add --no-cache openssl python3 make g++ || (sleep 2 && apk add --no-cache openssl python3 make g++)
-
 WORKDIR /app
 
 ENV NEXT_TELEMETRY_DISABLED=1
