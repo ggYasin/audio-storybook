@@ -4,7 +4,7 @@ WORKDIR /app
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
-RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
+RUN npm install -g pnpm@9.15.4
 
 COPY package.json pnpm-lock.yaml ./
 COPY prisma ./prisma/
@@ -26,7 +26,7 @@ ENV HOSTNAME="0.0.0.0"
 ENV NODE_ENV=production
 ENV PERSISTENT_STORAGE_PATH=/storage
 
-RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
+RUN npm install -g pnpm@9.15.4
 
 COPY --from=builder /app/package.json /app/pnpm-lock.yaml /app/next.config.mjs /app/prisma.config.ts ./
 COPY --from=builder /app/node_modules ./node_modules
