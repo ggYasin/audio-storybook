@@ -20,7 +20,7 @@ RUN pnpm build
 
 FROM node:20-alpine AS runner
 
-RUN apk add --no-cache openssl python3 make g++
+RUN apk add --no-cache openssl
 
 WORKDIR /app
 
