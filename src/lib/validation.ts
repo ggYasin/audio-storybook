@@ -55,8 +55,9 @@ export const readingCreateSchema = z.object({
   bookId: z.string().min(1),
   readerId: z.string().min(1),
   durationSec: z.coerce.number().min(0).default(0),
-  // Sync points arrive as a JSON string in multipart form data.
+  // Sync points arrive as a JSON array or JSON string.
   syncPoints: z.array(syncPointSchema).default([]),
+  audioPath: z.string().min(1).optional(),
 });
 
 export const readingUpdateSchema = z.object({

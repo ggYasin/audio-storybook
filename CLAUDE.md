@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Implemented. The app is a **Next.js 15 (App Router) + React 19 + TypeScript** full-stack web app,
-**Prisma + SQLite** for data, media stored on the **server filesystem** and streamed through an
-authenticated route, cookie-session auth (`jose`), **Tailwind CSS** (RTL, tokens from `design.md`),
-and locally-bundled Persian fonts. See [README.md](./README.md) for the full stack + deploy guide.
+Implemeted and updated. The app is a **Next.js 16 (App Router, Webpack build) + React 19 + TypeScript** full-stack web app,
+**Prisma 7 + SQLite** (`@prisma/adapter-better-sqlite3`, `better-sqlite3`, `prisma.config.ts`) for data, media stored on the **server filesystem** and streamed through an
+authenticated route, cookie-session auth (`jose`), **Tailwind CSS v4** (`@tailwindcss/postcss`, RTL, tokens from `design.md`),
+Serwist PWA service worker, and locally-bundled Persian fonts. See [README.md](./README.md) and [AGENTS.md](./AGENTS.md) for full stack & deployment workflows.
 
 The planning docs (below) describe **business logic and app behavior only** and remain the source
 of truth for *what* the app does and *how it reads*; the code makes the technical choices.
@@ -56,7 +56,8 @@ Read requirements.md for the behavior and design.md for how a screen looks and r
 ## Orientation (see the docs above for full detail)
 
 - **Product:** Persian (Farsi), fully RTL storybook audio app — a parent records themselves reading books; children play recordings back with page images synced to the audio. It is a **mobile-focused web app** (runs in the browser; there is no native app).
-- **Single-user & server-backed:** the app has exactly one owner — not multi-tenant, no family accounts. A username/password the owner sets authenticates the app. The **server is the source of truth** for all records and media; nothing is persisted in the browser, and there is no offline mode, sync engine, or on-device caching to build.
+- **Single-user & server-backed:** the app has exactly one owner — not multi-tenant, no family accounts. A username/password the owner sets authenticates the app. The **server is the source of truth** for all records and media. The child-mode read path supports **offline playback and PWA installation** via a Serwist service worker + IndexedDB storage engine for downloaded books. Parent-mode content management remains online-only.
+
 - **Two modes, one gate:** a default **child mode** (browse/listen only) and a **parent mode** (full content management). Switching into parent mode is guarded by a **simple arithmetic challenge** («۳ + ۵ = ؟») so a child can't casually reach edit/delete actions — it's a casual guard, not the security boundary (the app sign-in is).
 - **RTL/Persian is a hard constraint, not a skin:** all UI text is Persian (including any server-generated text), logical layout direction throughout, playback icons don't mirror but directional icons do, digits render as Persian numerals at the presentation layer. Details: [requirements.md §6](./docs/requirements.md#6-localization--rtl-requirements).
 - **Data model:** the entities are Group / Book / Reading / Reader profile; each needs a stable ID and created/modified timestamps, with soft-delete for recoverable removal. See [requirements.md §3](./docs/requirements.md#3-domain-model).

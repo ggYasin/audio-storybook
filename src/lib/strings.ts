@@ -145,4 +145,30 @@ export const t = {
   // Sub-lines
   readingsAndPages: (readings: string, pages: string) => `${readings} · ${pages}`,
   durationAndPages: (duration: string, pages: string) => `${duration} · ${pages}`,
+
+  // PWA / Install
+  installApp: "نصب قصه‌ها",
+  installHint: "برای دسترسی سریع‌تر و استفادهٔ آفلاین، قصه‌ها را روی صفحهٔ اصلی نصب کنید.",
+  installLater: "بعداً",
+  installIOSHint: "برای نصب، از منوی پایین مرورگر (اشتراک‌گذاری ⎋) گزینهٔ «Add to Home Screen» را انتخاب کنید.",
+
+  // Offline / Downloads
+  offlineReady: "آمادهٔ استفادهٔ آفلاین",
+  downloadForOffline: "دانلود برای آفلاین",
+  downloading: "در حال دانلود…",
+  downloaded: "دانلود شده",
+  removeDownload: "حذف دانلود",
+  storageUsed: "فضای استفاده‌شده",
+  storageAvailable: "فضای موجود",
+  manageDownloads: "مدیریت دانلودها",
+  offlineAvailable: "آفلاین در دسترس",
+  downloadBook: "دانلود کتاب",
+  downloadReading: "دانلود خوانش",
+  confirmRemoveDownload: "دانلود این کتاب حذف شود؟",
+  confirmRemoveAllDownloads: "همهٔ دانلودها حذف شوند؟",
+  deleteAll: "حذف همه",
+  noConnection: "اتصال به اینترنت وجود ندارد. محتوای دانلودشده در دسترس است.",
+  emptyNoDownloads: "هنوز هیچ کتابی دانلود نشده است.",
+  emptyNoDownloadsHint: "در صفحهٔ انتخاب راوی می‌توانید هر قصه را برای استفادهٔ آفلاین دانلود کنید.",
 } as const;
+

@@ -201,7 +201,22 @@ export function useReading(id: string) {
 export function useCreateReading(bookId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (fd: FormData) => apiForm<ReadingDetailDTO>("/api/readings", fd),
+    mutationFn: (
+      data:
+        | FormData
+        | {
+            bookId: string;
+            readerId: string;
+            durationSec: number;
+            syncPoints: unknown[];
+            audioPath?: string;
+          },
+    ) => {
+      if (data instanceof FormData) {
+        return apiForm<ReadingDetailDTO>("/api/readings", data);
+      }
+      return apiJson<ReadingDetailDTO>("/api/readings", "POST", data);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.book(bookId) }),
   });
 }

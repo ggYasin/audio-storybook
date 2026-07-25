@@ -1,17 +1,32 @@
+import withSerwistInit from "@serwist/next";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const withSerwist = withSerwistInit({
+  swSrc: "src/sw/sw.ts",
+  swDest: "public/sw.js",
+  reloadOnOnline: true,
+  disable: process.env.NODE_ENV === "development",
+});
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  // Media can be large (audio/images); allow generous body size on server actions/routes.
+  serverExternalPackages: ["better-sqlite3", "@prisma/adapter-better-sqlite3", "@prisma/client"],
   experimental: {
+    cpus: 1,
+    workerThreads: false,
     serverActions: {
       bodySizeLimit: "50mb",
     },
   },
-  eslint: {
-    // Lint is run explicitly via `npm run lint`; don't fail production builds on style-only rules.
-    ignoreDuringBuilds: false,
+  webpack: (config) => {
+    config.resolve.alias["@"] = path.resolve(__dirname, "src");
+    return config;
   },
-  // Baseline security headers applied to every response.
   async headers() {
     return [
       {
@@ -27,6 +42,7 @@ const nextConfig = {
             value: [
               "default-src 'self'",
               "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+              "worker-src 'self' blob:",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' blob: data:",
               "media-src 'self' blob: data:",
@@ -43,4 +59,4 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSerwist(nextConfig);

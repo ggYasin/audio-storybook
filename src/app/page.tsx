@@ -7,6 +7,7 @@ import { Screen, Content, Loading } from "@/components/ui";
 import { EmptyState } from "@/components/overlays";
 import { Num } from "@/components/forms";
 import { ParentGate } from "@/components/ParentGate";
+import { InstallPrompt } from "@/components/InstallPrompt";
 import { useGroups } from "@/lib/hooks";
 import { themeGradient } from "@/lib/themes";
 import { t } from "@/lib/strings";
@@ -48,10 +49,12 @@ export default function ChildHomePage() {
         )}
       </Content>
 
+      <InstallPrompt />
       <ParentGate open={gateOpen} onClose={() => setGateOpen(false)} />
     </Screen>
   );
 }
+
 
 function GroupTile({ group }: { group: GroupDTO }) {
   const router = useRouter();

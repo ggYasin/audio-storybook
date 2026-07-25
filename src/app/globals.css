@@ -1,6 +1,5 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
 
 /* Fonts shipped locally (docs/design.md §3) — Vazirmatn (body) + Baloo Bhaijaan 2 (display).
    Imported from @fontsource packages so nothing is fetched from a CDN (reachable from Iran). */

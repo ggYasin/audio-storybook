@@ -9,10 +9,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            // Server is the single source of truth; refetch on focus keeps a shared device honest.
             staleTime: 30_000,
-            retry: 1,
+            retry: (failureCount) => {
+              if (typeof navigator !== "undefined" && !navigator.onLine) return false;
+              return failureCount < 1;
+            },
             refetchOnWindowFocus: true,
+            networkMode: "offlineFirst",
           },
         },
       }),
@@ -20,3 +23,4 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
+

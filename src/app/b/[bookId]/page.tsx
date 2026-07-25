@@ -7,6 +7,7 @@ import { clsx } from "clsx";
 import { Screen, Content, Header, BackButton, Loading, Avatar } from "@/components/ui";
 import { EmptyState } from "@/components/overlays";
 import { BookCover } from "@/components/BookCover";
+import { BookDownloadButton, ReadingDownloadButton } from "@/components/DownloadButton";
 import { useBook } from "@/lib/hooks";
 import { t } from "@/lib/strings";
 import type { ReadingSummaryDTO } from "@/lib/types";
@@ -39,6 +40,7 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
             <div className="flex flex-col items-center gap-3 py-3">
               <BookCover id={book.id} name={book.name} coverUrl={book.coverUrl} width={84} height={132} />
               <p className="text-center font-display text-xl font-bold text-ink">{t.whoReads}</p>
+              <BookDownloadButton bookId={book.id} />
             </div>
             <div className="flex flex-col gap-3">
               {book.readings.map((reading, i) => (
@@ -107,6 +109,7 @@ function ReaderRow({
       <span className="min-w-0 flex-1 truncate text-[17px] font-bold text-ink">
         {t.withVoiceOf(reading.readerName)}
       </span>
+      <ReadingDownloadButton readingId={reading.id} />
       <span
         onClick={togglePreview}
         role="button"
@@ -118,3 +121,4 @@ function ReaderRow({
     </button>
   );
 }
+

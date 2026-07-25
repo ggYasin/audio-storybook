@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+TARGET_URL="${1:-https://fada.runflare.run}"
+RESOLVE_IP="${2:-178.239.147.55}"
+DOMAIN="fada.runflare.run"
+COOKIE_FILE="/tmp/verify_cookie_$(date +%s).txt"
+
+echo "=== Verifying Deployment: ${TARGET_URL} (Resolving ${DOMAIN} to ${RESOLVE_IP}) ==="
+
+# Health check with retry loop
+MAX_RETRIES=15
+RETRY_DELAY=4
+SUCCESS=0
+
+for i in $(seq 1 $MAX_RETRIES); do
+  echo "Attempt $i/$MAX_RETRIES: Checking GET /api/health..."
+  HTTP_CODE=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" "${TARGET_URL}/api/health" -o /dev/null -w "%{http_code}" || echo "000")
+  if [ "$HTTP_CODE" = "200" ]; then
+    echo "✅ Health check passed (HTTP 200)"
+    SUCCESS=1
+    break
+  fi
+  echo "Waiting ${RETRY_DELAY}s (HTTP $HTTP_CODE)..."
+  sleep $RETRY_DELAY
+done
+
+if [ "$SUCCESS" -ne 1 ]; then
+  echo "❌ Health check failed after $MAX_RETRIES attempts."
+  exit 1
+fi
+
+# Login test
+echo "Testing POST /api/auth/login..."
+LOGIN_RES=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -c "$COOKIE_FILE" -X POST "${TARGET_URL}/api/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"parent","password":"parentpassword123"}' \
+  -w "\n%{http_code}")
+LOGIN_BODY=$(echo "$LOGIN_RES" | head -n 1)
+LOGIN_CODE=$(echo "$LOGIN_RES" | tail -n 1)
+
+if [ "$LOGIN_CODE" = "200" ]; then
+  echo "✅ Login successful: $LOGIN_BODY"
+else
+  echo "❌ Login failed (HTTP $LOGIN_CODE): $LOGIN_BODY"
+  rm -f "$COOKIE_FILE"
+  exit 1
+fi
+
+# Groups test
+echo "Testing GET /api/groups..."
+GROUPS_BODY=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -b "$COOKIE_FILE" "${TARGET_URL}/api/groups")
+echo "Groups response: $GROUPS_BODY"
+
+# Readers test
+echo "Testing GET /api/readers..."
+READERS_BODY=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -b "$COOKIE_FILE" "${TARGET_URL}/api/readers")
+echo "Readers response: $READERS_BODY"
+
+rm -f "$COOKIE_FILE"
+echo "🎉 All deployment verification checks passed!"

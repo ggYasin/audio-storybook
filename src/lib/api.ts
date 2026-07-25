@@ -55,5 +55,5 @@ export function handleError(err: unknown): NextResponse {
   };
   console.error("[API_ERROR]", JSON.stringify(errorObj));
 
-  return jsonError(SERVER_ERROR, 500);
+  return NextResponse.json({ error: SERVER_ERROR, details: errorObj }, { status: 500 });
 }

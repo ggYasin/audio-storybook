@@ -13,8 +13,8 @@ async function parse<T>(res: Response): Promise<T> {
   const body = isJson ? await res.json() : null;
   if (!res.ok) {
     const message = (body && body.error) || "خطایی رخ داد. دوباره تلاش کنید.";
-    if (res.status === 401 && typeof window !== "undefined") {
-      // Session expired/invalid — bounce to login.
+    if (res.status === 401 && typeof window !== "undefined" && navigator.onLine) {
+      // Session expired/invalid — bounce to login (only when online).
       window.location.href = "/login";
     }
     throw new ApiError(message, res.status);
@@ -23,8 +23,24 @@ async function parse<T>(res: Response): Promise<T> {
 }
 
 export async function apiGet<T>(url: string): Promise<T> {
-  return parse<T>(await fetch(url, { cache: "no-store" }));
+  try {
+    return await parse<T>(await fetch(url));
+  } catch (err) {
+    // If offline or fetch failed, attempt fallback to Cache API
+    if (typeof window !== "undefined" && "caches" in window) {
+      try {
+        const cachedResponse = await caches.match(url);
+        if (cachedResponse && cachedResponse.ok) {
+          return (await cachedResponse.json()) as T;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    throw err;
+  }
 }
+
 
 export async function apiJson<T>(
   url: string,

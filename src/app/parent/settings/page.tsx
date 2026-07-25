@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, User } from "lucide-react";
+import { LogOut, User, HardDrive } from "lucide-react";
 import { Screen, Content, Header, BackButton, Row } from "@/components/ui";
 import { ConfirmDialog } from "@/components/overlays";
 import { apiJson } from "@/lib/client";
@@ -36,6 +36,14 @@ export default function SettingsPage() {
             </span>
             <span className="flex-1 text-[16px] font-bold text-ink">{t.account}</span>
           </Row>
+
+          <Row onClick={() => router.push("/parent/downloads")}>
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-fill-2 text-accent-2">
+              <HardDrive className="h-5 w-5" />
+            </span>
+            <span className="flex-1 text-[16px] font-bold text-ink">{t.manageDownloads}</span>
+          </Row>
+
           <Row onClick={() => setConfirm(true)}>
             <span className="grid h-10 w-10 place-items-center rounded-full bg-danger-bg text-danger-text">
               <LogOut className="h-5 w-5" />
@@ -45,6 +53,7 @@ export default function SettingsPage() {
         </div>
         <p className="fa-num mt-auto py-6 text-center text-[13px] text-muted">{t.version}</p>
       </Content>
+
 
       <ConfirmDialog
         open={confirm}

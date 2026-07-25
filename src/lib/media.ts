@@ -134,3 +134,54 @@ export function mediaUrl(relPath: string | null | undefined): string | null {
   if (!relPath) return null;
   return `/api/media/${relPath}`;
 }
+
+/** Save a single chunk of an upload into temp storage. */
+export async function saveMediaChunk(
+  uploadId: string,
+  chunkIndex: number,
+  chunkFile: Blob | File
+): Promise<void> {
+  if (!uploadId || !/^[a-zA-Z0-9_-]+$/.test(uploadId)) {
+    throw new MediaError("شناسه آپلود نامعتبر است.");
+  }
+  const tempDir = path.join(MEDIA_ROOT, "temp", uploadId);
+  await ensureDir(tempDir);
+  const buffer = Buffer.from(await chunkFile.arrayBuffer());
+  const chunkPath = path.join(tempDir, `chunk_${chunkIndex}`);
+  await fs.writeFile(chunkPath, buffer);
+}
+
+/** Assemble all uploaded chunks into a single media file under `kind` (e.g. "audio"). */
+export async function assembleMediaChunks(
+  uploadId: string,
+  totalChunks: number,
+  kind: MediaKind,
+  mimeType: string,
+  filenameHint?: string
+): Promise<string> {
+  if (!uploadId || !/^[a-zA-Z0-9_-]+$/.test(uploadId)) {
+    throw new MediaError("شناسه آپلود نامعتبر است.");
+  }
+  const tempDir = path.join(MEDIA_ROOT, "temp", uploadId);
+  const ext = extFor(mimeType, filenameHint || "reading.wav");
+  const filename = `${Date.now().toString(36)}-${randomBytes(6).toString("hex")}.${ext}`;
+  const relPath = path.posix.join(kind, filename);
+  const absTarget = path.join(MEDIA_ROOT, relPath);
+  const absDir = path.join(MEDIA_ROOT, kind);
+  await ensureDir(absDir);
+
+  const writeStream = (await fs.open(absTarget, "w")).createWriteStream();
+  for (let i = 0; i < totalChunks; i++) {
+    const chunkPath = path.join(tempDir, `chunk_${i}`);
+    const chunkBuf = await fs.readFile(chunkPath);
+    writeStream.write(chunkBuf);
+  }
+  await new Promise<void>((resolve, reject) => {
+    writeStream.end((err?: Error | null) => (err ? reject(err) : resolve()));
+  });
+
+  // Cleanup temp directory
+  await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+  return relPath;
+}
+

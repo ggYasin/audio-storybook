@@ -24,6 +24,8 @@ import { ReaderFormSheet } from "@/components/ReaderFormSheet";
 import { useBook, useReaders, useCreateReader, useCreateReading } from "@/lib/hooks";
 import { decodeAudio, trimToWav } from "@/lib/audio";
 import { shiftSyncPoints } from "@/lib/sync";
+import { uploadAudioInChunks } from "@/lib/media-upload";
+import { toFa } from "@/lib/persian";
 import { t } from "@/lib/strings";
 import type { ReaderDTO, SyncPointDTO } from "@/lib/types";
 
@@ -51,10 +53,10 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
   const [readerSheet, setReaderSheet] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   // Track object URLs so we can revoke the previous one on re-record/re-trim and on unmount
-  // (multi-MB WAVs would otherwise pin their blobs in memory for the tab's lifetime).
   const rawUrlRef = useRef<string>("");
   const trimmedUrlRef = useRef<string>("");
   useEffect(() => {
@@ -108,18 +110,28 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
     setBusy(true);
     setError(null);
     try {
+      setUploadProgress(0);
+
+      // 1. Upload audio in small 4MB chunks to prevent request body truncation & proxy timeouts
+      const audioPath = await uploadAudioInChunks(trimmedBlob, (p) => {
+        setUploadProgress(p.percent);
+      });
+
+      // 2. Post small JSON payload with audioPath and sync points
       const duration = trim.end - trim.start;
-      const fd = new FormData();
-      fd.append("audio", trimmedBlob, "reading.wav");
-      fd.append("bookId", bookId);
-      fd.append("readerId", reader.id);
-      fd.append("durationSec", String(duration));
-      fd.append("syncPoints", JSON.stringify(finalSync));
-      await createReading.mutateAsync(fd);
+      await createReading.mutateAsync({
+        bookId,
+        readerId: reader.id,
+        durationSec: duration,
+        syncPoints: finalSync,
+        audioPath,
+      });
+
       router.replace(`/parent/b/${bookId}/readings`);
     } catch (e) {
       setError(e instanceof Error ? e.message : t.genericError);
       setBusy(false);
+      setUploadProgress(null);
     }
   };
 
@@ -256,7 +268,9 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
         {step === 4 && buffer && <CTAButton onClick={confirmTrim}>{t.stepTimestamps}</CTAButton>}
         {step === 5 && (
           <CTAButton onClick={finish} loading={busy}>
-            {t.save}
+            {uploadProgress !== null
+              ? `${t.save} (${toFa(uploadProgress)}٪)`
+              : t.save}
           </CTAButton>
         )}
         {(step === 2 || step === 3) && (

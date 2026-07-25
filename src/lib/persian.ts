@@ -38,3 +38,13 @@ export function formatCount(n: number, unit: "book" | "reading" | "page"): strin
   const word = unit === "book" ? "کتاب" : unit === "reading" ? "خوانش" : "صفحه";
   return `${toFa(n)} ${word}`;
 }
+
+/** Format bytes into Persian human-readable units (e.g. «۱۲٫۵ مگابایت»). */
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return toFa("0 بایت");
+  const units = ["بایت", "کیلوبایت", "مگابایت", "گیگابایت"];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const val = (bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1);
+  return `${toFa(val.replace(".", "٫"))} ${units[i]}`;
+}
+

@@ -13,15 +13,14 @@ export async function GET() {
     const groups = await prisma.group.findMany({
       where: notDeleted,
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      include: {
+        books: {
+          where: notDeleted,
+          select: { id: true },
+        },
+      },
     });
-    // Count only non-deleted books per group.
-    const counts = await prisma.book.groupBy({
-      by: ["groupId"],
-      where: notDeleted,
-      _count: { _all: true },
-    });
-    const countMap = new Map(counts.map((c) => [c.groupId, c._count._all]));
-    return ok(groups.map((g) => serializeGroup(g, countMap.get(g.id) ?? 0)));
+    return ok(groups.map((g) => serializeGroup(g, g.books.length)));
   } catch (err) {
     return handleError(err);
   }
@@ -34,9 +33,13 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const { name, theme } = groupCreateSchema.parse(body);
-    const max = await prisma.group.aggregate({ where: notDeleted, _max: { sortOrder: true } });
+    const lastGroup = await prisma.group.findFirst({
+      where: notDeleted,
+      orderBy: { sortOrder: "desc" },
+      select: { sortOrder: true },
+    });
     const group = await prisma.group.create({
-      data: { name, theme: theme || DEFAULT_THEME_KEY, sortOrder: (max._max.sortOrder ?? 0) + 1 },
+      data: { name, theme: theme || DEFAULT_THEME_KEY, sortOrder: (lastGroup?.sortOrder ?? 0) + 1 },
     });
     return ok(serializeGroup(group, 0), { status: 201 });
   } catch (err) {

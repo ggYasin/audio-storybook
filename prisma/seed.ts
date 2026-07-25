@@ -1,18 +1,20 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import process from "node:process";
 
 const persistentDir =
   process.env.PERSISTENT_STORAGE_PATH ||
   process.env.PERSISTENT_STORAGE ||
   process.env.PERSISTENT_STORAGE_DIR ||
   (process.env.NODE_ENV === "production" ? "/storage" : "");
-if (persistentDir && !process.env.DATABASE_URL) {
-  const dbPath = path.resolve(persistentDir, "app.db");
-  process.env.DATABASE_URL = `file:${dbPath}`;
-}
 
-const prisma = new PrismaClient();
+const dbPath = persistentDir ? path.resolve(persistentDir, "app.db") : path.resolve(process.cwd(), "data/app.db");
+await fs.mkdir(path.dirname(dbPath), { recursive: true });
+const adapter = new PrismaBetterSqlite3({ url: dbPath });
+const prisma = new PrismaClient({ adapter });
+
 const defaultMediaRoot = persistentDir
   ? path.join(persistentDir, "media")
   : path.join(process.cwd(), "data/media");
@@ -28,25 +30,33 @@ async function writeMedia(kind: string, filename: string, data: Buffer | string)
   return `${kind}/${filename}`;
 }
 
-function pageSvg(pageNo: number, total: number, bg: string, accent: string): string {
+function pageSvg(title: string, text: string, pageNo: number, total: number, bg: string, accent: string, emoji: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800">
   <rect width="600" height="800" fill="${bg}"/>
-  <circle cx="300" cy="320" r="150" fill="${accent}" opacity="0.35"/>
-  <circle cx="300" cy="320" r="96" fill="${accent}" opacity="0.55"/>
-  <text x="300" y="360" font-family="Vazirmatn, sans-serif" font-size="150" font-weight="800" fill="#fff" text-anchor="middle">${toFa(pageNo)}</text>
-  <text x="300" y="560" font-family="Vazirmatn, sans-serif" font-size="46" font-weight="700" fill="#463b31" text-anchor="middle">صفحهٔ ${toFa(pageNo)} از ${toFa(total)}</text>
-  <text x="300" y="630" font-family="Vazirmatn, sans-serif" font-size="30" fill="#8a7c67" text-anchor="middle">قصهٔ خرگوش کوچولو</text>
+  <circle cx="300" cy="280" r="160" fill="${accent}" opacity="0.25"/>
+  <circle cx="300" cy="280" r="110" fill="${accent}" opacity="0.45"/>
+  <text x="300" y="320" font-size="120" text-anchor="middle">${emoji}</text>
+  <rect x="40" y="480" width="520" height="240" rx="20" fill="#ffffff" opacity="0.9"/>
+  <text x="300" y="530" font-family="Vazirmatn, sans-serif" font-size="28" font-weight="800" fill="#2F2C28" text-anchor="middle">${title}</text>
+  <text x="300" y="580" font-family="Vazirmatn, sans-serif" font-size="20" fill="#463B31" text-anchor="middle">${text}</text>
+  <text x="300" y="760" font-family="Vazirmatn, sans-serif" font-size="22" font-weight="700" fill="#8A7C67" text-anchor="middle">صفحهٔ ${toFa(pageNo)} از ${toFa(total)}</text>
 </svg>`;
 }
 
-function coverSvg(title: string): string {
+function coverSvg(title: string, subtitle: string, bg1: string, bg2: string, emoji: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="640" viewBox="0 0 400 640">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="#E8836F"/><stop offset="1" stop-color="#F09E86"/></linearGradient></defs>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${bg1}"/>
+      <stop offset="1" stop-color="${bg2}"/>
+    </linearGradient>
+  </defs>
   <rect width="400" height="640" fill="url(#g)"/>
-  <circle cx="200" cy="240" r="110" fill="#fff" opacity="0.25"/>
-  <text x="200" y="270" font-family="Baloo Bhaijaan 2, Vazirmatn, sans-serif" font-size="120" text-anchor="middle">🐰</text>
-  <text x="200" y="470" font-family="Vazirmatn, sans-serif" font-size="40" font-weight="800" fill="#fff" text-anchor="middle">${title}</text>
+  <circle cx="200" cy="240" r="120" fill="#ffffff" opacity="0.2"/>
+  <circle cx="200" cy="240" r="90" fill="#ffffff" opacity="0.3"/>
+  <text x="200" y="275" font-size="110" text-anchor="middle">${emoji}</text>
+  <text x="200" y="440" font-family="Vazirmatn, sans-serif" font-size="34" font-weight="800" fill="#ffffff" text-anchor="middle">${title}</text>
+  <text x="200" y="490" font-family="Vazirmatn, sans-serif" font-size="20" font-weight="500" fill="#fdf0e6" text-anchor="middle">${subtitle}</text>
 </svg>`;
 }
 
@@ -57,11 +67,10 @@ function avatarSvg(emoji: string, bg: string): string {
 </svg>`;
 }
 
-/** Generate a gentle multi-tone WAV of `seconds` length (mono, 16-bit PCM). */
-function toneWav(seconds: number): Buffer {
+/** Generate a multi-phrase melodic WAV audio file (mono, 16-bit PCM). */
+function narrativeToneWav(durationSec: number, frequencies: number[]): Buffer {
   const sampleRate = 22050;
-  const frames = Math.floor(seconds * sampleRate);
-  const notes = [261.63, 329.63, 392.0, 329.63, 293.66, 349.23]; // a calm C-major-ish motif
+  const frames = Math.floor(durationSec * sampleRate);
   const dataSize = frames * 2;
   const buf = Buffer.alloc(44 + dataSize);
   buf.write("RIFF", 0);
@@ -80,10 +89,10 @@ function toneWav(seconds: number): Buffer {
 
   for (let i = 0; i < frames; i++) {
     const tSec = i / sampleRate;
-    const note = notes[Math.floor(tSec) % notes.length];
-    // soft attack/decay envelope per second
-    const frac = tSec - Math.floor(tSec);
-    const env = Math.sin(Math.PI * frac) * 0.25;
+    const noteIdx = Math.floor((tSec / durationSec) * frequencies.length) % frequencies.length;
+    const note = frequencies[noteIdx];
+    const frac = (tSec % 1.0);
+    const env = Math.sin(Math.PI * frac) * 0.28;
     const sample = Math.sin(2 * Math.PI * note * tSec) * env;
     buf.writeInt16LE(Math.max(-1, Math.min(1, sample)) * 0x7fff, 44 + i * 2);
   }
@@ -93,23 +102,22 @@ function toneWav(seconds: number): Buffer {
 async function main() {
   console.log("Seeding demo data…");
 
-  // Never replace operator content. Container startup already seeds only a brand-new DB, and this
-  // guard also makes a manual `db:seed` invocation safe and idempotent.
   const [groupsCount, booksCount, readersCount, readingsCount] = await Promise.all([
     prisma.group.count(),
     prisma.book.count(),
     prisma.readerProfile.count(),
     prisma.reading.count(),
   ]);
-  if (groupsCount + booksCount + readersCount + readingsCount > 0) {
-    console.log("Database already contains content; demo seed skipped without changing existing data.");
+  if (groupsCount > 0 && booksCount > 0) {
+    console.log("Database already contains groups and books; demo seed skipped without changing existing data.");
     return;
   }
 
+  // 1. Groups
   const groupsData = [
     { name: "قصه‌های شب", theme: "night" },
+    { name: "افسانه‌های کهن", theme: "fables" },
     { name: "قصه‌های حیوانات", theme: "animals" },
-    { name: "شعرها و ترانه‌ها", theme: "songs" },
     { name: "ماجراجویی", theme: "adventure" },
   ];
   const groups = [];
@@ -117,49 +125,100 @@ async function main() {
     groups.push(await prisma.group.create({ data: { ...groupsData[i], sortOrder: i } }));
   }
 
-  // Readers with generated avatars.
-  const dadPhoto = await writeMedia("avatars", "dad.svg", avatarSvg("👨", "#7CB2D6"));
+  // 2. Readers
   const momPhoto = await writeMedia("avatars", "mom.svg", avatarSvg("👩", "#E8836F"));
-  const dad = await prisma.readerProfile.create({ data: { name: "بابا", photoPath: dadPhoto, sortOrder: 0 } });
-  await prisma.readerProfile.create({ data: { name: "مامان", photoPath: momPhoto, sortOrder: 1 } });
+  const dadPhoto = await writeMedia("avatars", "dad.svg", avatarSvg("👨", "#7CB2D6"));
+  const mom = await prisma.readerProfile.create({ data: { name: "مامان", photoPath: momPhoto, sortOrder: 0 } });
+  const dad = await prisma.readerProfile.create({ data: { name: "بابا", photoPath: dadPhoto, sortOrder: 1 } });
 
-  // A fully-populated book in the animals group.
-  const cover = await writeMedia("covers", "bunny.svg", coverSvg("خرگوش کوچولو"));
-  const book = await prisma.book.create({
+  // 3. Book 1: «کدو قلقله‌زن» (Classic Persian Children Fable)
+  const coverKadoo = await writeMedia("covers", "kadoo.svg", coverSvg("کدو قلقله‌زن", "افسانهٔ کهن ایرانی", "#EF9A45", "#F6B36A", "🎃"));
+  const kadooBook = await prisma.book.create({
     data: {
-      name: "خرگوش کوچولو",
-      description: "قصهٔ یک خرگوش کوچک که شب‌هنگام ماه را دنبال می‌کند.",
-      coverPath: cover,
+      name: "کدو قلقله‌زن",
+      description: "داستان پیرزن باهوشی که با یک کدوی بزرگ از دست حیوانات جنگل می‌گریزد.",
+      coverPath: coverKadoo,
       groupId: groups[1].id,
       sortOrder: 0,
     },
   });
 
-  const pageColors = ["#5A5896", "#83B48C", "#F1A863", "#7CB2D6", "#C9A2CE", "#E8836F"];
-  const totalPages = pageColors.length;
-  for (let i = 0; i < totalPages; i++) {
-    const rel = await writeMedia("pages", `bunny-${i + 1}.svg`, pageSvg(i + 1, totalPages, "#FCF6EC", pageColors[i]));
-    await prisma.page.create({ data: { bookId: book.id, imagePath: rel, index: i } });
+  const kadooPages = [
+    { title: "سفر پیرزن", text: "یکی بود یکی نبود. پیرزنی قصد رفتن به خانه دخترش را داشت...", emoji: "👵", bg: "#FCF6EC", accent: "#EF9A45" },
+    { title: "دیدار با گرگ", text: "در راه گرگی سر رسید و گفت: می‌خورمت! پیرزن گفت: بذار چاق بشم...", emoji: "🐺", bg: "#F5F2EB", accent: "#8A7C67" },
+    { title: "دیدار با شیر و ببر", text: "شیر و ببر هم آمدند و پیرزن به آن‌ها هم همین وعده را داد.", emoji: "🦁", bg: "#FCF6EC", accent: "#F6B36A" },
+    { title: "در خانه دختر", text: "پیرزن در خانه دخترش حسابی غذا خورد و چاق و چله شد!", emoji: "🍲", bg: "#F5F2EB", accent: "#E8836F" },
+    { title: "کدوی قلقله‌زن", text: "پیرزن رفت داخل یک کدوی بزرگ: قلم‌قلم قلقله‌زن، ندیدی یک پیرزن؟", emoji: "🎃", bg: "#FCF6EC", accent: "#EF9A45" },
+    { title: "بازگشت به خانه", text: "کدو غلت خورد و غلت خورد تا پیرزن به سلامتی به خانه رسید!", emoji: "🏡", bg: "#F5F2EB", accent: "#7CB2D6" },
+  ];
+
+  for (let i = 0; i < kadooPages.length; i++) {
+    const p = kadooPages[i];
+    const rel = await writeMedia("pages", `kadoo-${i + 1}.svg`, pageSvg(p.title, p.text, i + 1, kadooPages.length, p.bg, p.accent, p.emoji));
+    await prisma.page.create({ data: { bookId: kadooBook.id, imagePath: rel, index: i } });
   }
 
-  // A reading: a ~12s tone with a page turn every 2s.
-  const secondsPerPage = 2;
-  const audioRel = await writeMedia("audio", "bunny-dad.wav", toneWav(totalPages * secondsPerPage));
-  const reading = await prisma.reading.create({
+  // Reading for «کدو قلقله‌زن»
+  const kadooSecPerPage = 4;
+  const kadooTotalSec = kadooPages.length * kadooSecPerPage;
+  const kadooAudio = await writeMedia("audio", "kadoo-mom.wav", narrativeToneWav(kadooTotalSec, [261.63, 293.66, 329.63, 349.23, 392.0, 440.0]));
+  const kadooReading = await prisma.reading.create({
     data: {
-      bookId: book.id,
-      readerId: dad.id,
-      audioPath: audioRel,
-      durationSec: totalPages * secondsPerPage,
+      bookId: kadooBook.id,
+      readerId: mom.id,
+      audioPath: kadooAudio,
+      durationSec: kadooTotalSec,
     },
   });
-  for (let i = 0; i < totalPages; i++) {
+  for (let i = 0; i < kadooPages.length; i++) {
     await prisma.syncPoint.create({
-      data: { readingId: reading.id, pageIndex: i, timeSec: i * secondsPerPage },
+      data: { readingId: kadooReading.id, pageIndex: i, timeSec: i * kadooSecPerPage },
     });
   }
 
-  console.log(`Seeded ${groups.length} groups, 2 readers, 1 book (${totalPages} pages), 1 reading.`);
+  // 4. Book 2: «خرگوش کوچولو» (Bedtime Story)
+  const coverBunny = await writeMedia("covers", "bunny.svg", coverSvg("خرگوش کوچولو", "قصهٔ شب کودکان", "#7CB2D6", "#5A5896", "🐰"));
+  const bunnyBook = await prisma.book.create({
+    data: {
+      name: "خرگوش کوچولو",
+      description: "قصهٔ یک خرگوش کوچک که شب‌هنگام ماه را دنبال می‌کند.",
+      coverPath: coverBunny,
+      groupId: groups[0].id,
+      sortOrder: 0,
+    },
+  });
+
+  const bunnyPages = [
+    { title: "شب در جنگل", text: "ماه در آسمان می‌درخشید و خرگوش کوچولو آماده خواب بود...", emoji: "🌙", bg: "#2B2740", accent: "#7CB2D6" },
+    { title: "راهتاب شبانه", text: "او به سوی ستاره‌ها نگاه کرد و آرزویی کرد.", emoji: "⭐", bg: "#2B2740", accent: "#EF9A45" },
+    { title: "خواب شیرین", text: "خرگوش کوچولو چشم‌هایش را بست و به خوابی خوش رفت.", emoji: "💤", bg: "#2B2740", accent: "#C9A2CE" },
+  ];
+
+  for (let i = 0; i < bunnyPages.length; i++) {
+    const p = bunnyPages[i];
+    const rel = await writeMedia("pages", `bunny-${i + 1}.svg`, pageSvg(p.title, p.text, i + 1, bunnyPages.length, p.bg, p.accent, p.emoji));
+    await prisma.page.create({ data: { bookId: bunnyBook.id, imagePath: rel, index: i } });
+  }
+
+  // Reading for «خرگوش کوچولو»
+  const bunnySecPerPage = 3;
+  const bunnyTotalSec = bunnyPages.length * bunnySecPerPage;
+  const bunnyAudio = await writeMedia("audio", "bunny-dad.wav", narrativeToneWav(bunnyTotalSec, [220.0, 246.94, 261.63, 293.66]));
+  const bunnyReading = await prisma.reading.create({
+    data: {
+      bookId: bunnyBook.id,
+      readerId: dad.id,
+      audioPath: bunnyAudio,
+      durationSec: bunnyTotalSec,
+    },
+  });
+  for (let i = 0; i < bunnyPages.length; i++) {
+    await prisma.syncPoint.create({
+      data: { readingId: bunnyReading.id, pageIndex: i, timeSec: i * bunnySecPerPage },
+    });
+  }
+
+  console.log(`Seeded ${groups.length} groups, 2 readers, 2 books (9 pages total), 2 audio readings.`);
 }
 
 main()
