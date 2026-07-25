@@ -57,5 +57,19 @@ echo "Testing GET /api/readers..."
 READERS_BODY=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -b "$COOKIE_FILE" "${TARGET_URL}/api/readers")
 echo "Readers response: $READERS_BODY"
 
+# Playback progress touches the newest database table, so this also verifies migrations ran.
+echo "Testing GET /api/progress..."
+PROGRESS_RES=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -b "$COOKIE_FILE" "${TARGET_URL}/api/progress" \
+  -w "\n%{http_code}")
+PROGRESS_BODY=$(echo "$PROGRESS_RES" | head -n 1)
+PROGRESS_CODE=$(echo "$PROGRESS_RES" | tail -n 1)
+if [ "$PROGRESS_CODE" = "200" ]; then
+  echo "✅ Playback progress API ready: $PROGRESS_BODY"
+else
+  echo "❌ Playback progress API failed (HTTP $PROGRESS_CODE): $PROGRESS_BODY"
+  rm -f "$COOKIE_FILE"
+  exit 1
+fi
+
 rm -f "$COOKIE_FILE"
 echo "🎉 All deployment verification checks passed!"

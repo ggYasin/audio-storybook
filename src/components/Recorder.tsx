@@ -48,6 +48,8 @@ export function Recorder({
   const start = async () => {
     setError(null);
     try {
+      setPageIndex(0);
+      setElapsed(0);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       const mime = pickRecorderMime();
@@ -127,12 +129,17 @@ export function Recorder({
 
   if (status === "idle") {
     return (
-      <div className="flex flex-col items-center gap-6 py-8 text-center">
+      <div className="flex min-h-72 flex-col items-center justify-center gap-5 rounded-[22px] bg-cream/45 p-5 text-center">
         {error && <Banner>{error}</Banner>}
-        <p className="text-[15px] text-muted-2">{t.recordNewAudio}</p>
+        <div>
+          <p className="text-[17px] font-extrabold text-ink">آمادهٔ ضبط هستید؟</p>
+          <p className="mt-1 text-[13px] leading-6 text-muted-2">
+            شروع را بزنید و هنگام رسیدن به هر تصویر، «صفحهٔ بعد» را لمس کنید.
+          </p>
+        </div>
         <button
           onClick={start}
-          className="hcta grid h-24 w-24 place-items-center rounded-full text-white active:scale-95"
+          className="hcta grid h-24 w-24 place-items-center rounded-full text-white transition active:scale-95"
           aria-label={t.recordNewAudio}
         >
           <span className="h-8 w-8 rounded-full bg-white" />
@@ -142,51 +149,71 @@ export function Recorder({
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* header chip: page x of y (right) + REC dot + timer (left) handled by caller header;
-          here we show the timer inline for standalone use. */}
-      <div className="flex items-center justify-between">
-        <span className="fa-num rounded-pill bg-fill-2 px-3 py-1 text-[13px] font-bold text-ink">
-          {t.pageXofY(toFa(pageIndex + 1), toFa(pages.length))}
-        </span>
-        <span className="flex items-center gap-2 text-[15px] font-bold text-danger-text">
-          <span className={status === "recording" ? "h-3 w-3 animate-rec-pulse rounded-full bg-danger-text" : "h-3 w-3 rounded-full bg-muted"} />
-          <span className="fa-num">{formatDuration(elapsed)}</span>
-        </span>
+    <div className="grid gap-4 md:grid-cols-[minmax(180px,0.8fr)_minmax(220px,1.2fr)] md:items-center">
+      <div>
+        <div className="mb-3 flex items-center justify-between">
+          <span className="fa-num rounded-pill bg-fill-2 px-3 py-1.5 text-[13px] font-bold text-ink">
+            {t.pageXofY(toFa(pageIndex + 1), toFa(pages.length))}
+          </span>
+          <span className="flex items-center gap-2 text-[15px] font-bold text-danger-text">
+            <span
+              className={
+                status === "recording"
+                  ? "h-3 w-3 animate-rec-pulse rounded-full bg-danger-text"
+                  : "h-3 w-3 rounded-full bg-muted"
+              }
+            />
+            <span className="fa-num">{formatDuration(elapsed)}</span>
+          </span>
+        </div>
+        <div className="relative mx-auto aspect-[3/4] w-full max-w-64 overflow-hidden rounded-[18px] bg-fill-2 shadow-card">
+          {current && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={current.imageUrl}
+              alt={t.pageLabel(toFa(pageIndex + 1))}
+              className="h-full w-full object-cover"
+            />
+          )}
+        </div>
       </div>
 
-      {/* current page fills the middle */}
-      <div className="relative mx-auto aspect-[3/4] w-56 overflow-hidden rounded-[18px] bg-fill-2 shadow-card">
-        {current && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={current.imageUrl} alt="" className="h-full w-full object-cover" />
-        )}
-      </div>
-
-      {/* jumbo next-page CTA (arrow points left = forward) */}
-      <button
-        onClick={nextPage}
-        disabled={pageIndex >= pages.length - 1}
-        className="hcta flex h-16 w-full items-center justify-center gap-3 rounded-[20px] text-[20px] font-extrabold disabled:opacity-50"
-      >
-        {t.nextPage}
-        <ArrowLeft className="h-7 w-7" />
-      </button>
-
-      {/* pause / resume + stop */}
-      <div className="flex items-center justify-center gap-4 pt-1">
-        {status === "recording" ? (
-          <button onClick={pause} className="flex items-center gap-2 rounded-pill bg-fill-2 px-5 py-2.5 font-bold text-ink">
-            <Pause className="h-5 w-5" /> {t.pause}
-          </button>
-        ) : (
-          <button onClick={resume} className="flex items-center gap-2 rounded-pill bg-fill-2 px-5 py-2.5 font-bold text-ink">
-            <Play className="h-5 w-5" /> {t.resume}
-          </button>
-        )}
-        <button onClick={stop} className="flex items-center gap-2 rounded-pill bg-danger-text px-5 py-2.5 font-bold text-white">
-          <Square className="h-5 w-5" fill="currentColor" /> {t.stop}
+      <div className="flex flex-col gap-3 rounded-[20px] bg-cream/45 p-3 sm:p-4">
+        <p className="text-[13px] leading-6 text-muted-2">
+          وقتی خواندن این صفحه تمام شد، دکمهٔ بزرگ را بزنید تا زمان ورق خوردن ثبت شود.
+        </p>
+        <button
+          onClick={nextPage}
+          disabled={pageIndex >= pages.length - 1 || status !== "recording"}
+          className="hcta flex min-h-20 w-full items-center justify-center gap-3 rounded-[20px] px-4 text-[19px] font-extrabold disabled:opacity-45"
+        >
+          {pageIndex >= pages.length - 1 ? "صفحهٔ آخر" : t.nextPage}
+          <ArrowLeft className="h-7 w-7" />
         </button>
+
+        <div className="grid grid-cols-2 gap-3 pt-1">
+          {status === "recording" ? (
+            <button
+              onClick={pause}
+              className="flex min-h-12 items-center justify-center gap-2 rounded-[14px] bg-fill-2 px-3 font-bold text-ink"
+            >
+              <Pause className="h-5 w-5" /> {t.pause}
+            </button>
+          ) : (
+            <button
+              onClick={resume}
+              className="flex min-h-12 items-center justify-center gap-2 rounded-[14px] bg-fill-2 px-3 font-bold text-ink"
+            >
+              <Play className="h-5 w-5" /> {t.resume}
+            </button>
+          )}
+          <button
+            onClick={stop}
+            className="flex min-h-12 items-center justify-center gap-2 rounded-[14px] bg-danger-text px-3 font-bold text-white"
+          >
+            <Square className="h-5 w-5" fill="currentColor" /> {t.stop}
+          </button>
+        </div>
       </div>
     </div>
   );

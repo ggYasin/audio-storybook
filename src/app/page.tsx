@@ -1,81 +1,235 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { useRouter } from "next/navigation";
-import { Settings, BookOpen } from "lucide-react";
+import {
+  BookOpen,
+  Compass,
+  MoonStar,
+  Music2,
+  PawPrint,
+  Play,
+  Settings,
+  Sparkles,
+} from "lucide-react";
 import { Screen, Content, Loading } from "@/components/ui";
 import { EmptyState } from "@/components/overlays";
-import { Num } from "@/components/forms";
+import { BookCover } from "@/components/BookCover";
 import { ParentGate } from "@/components/ParentGate";
-import { InstallPrompt } from "@/components/InstallPrompt";
-import { useGroups } from "@/lib/hooks";
-import { themeGradient } from "@/lib/themes";
+import { useContinueStory, useGroups } from "@/lib/hooks";
+import { getTheme, themeGradient } from "@/lib/themes";
 import { t } from "@/lib/strings";
-import type { GroupDTO } from "@/lib/types";
+import type { ContinueStoryDTO, GroupDTO } from "@/lib/types";
+
+type WorldIcon = ComponentType<{ className?: string; strokeWidth?: number }>;
+
+const WORLD_ICONS: Record<string, WorldIcon> = {
+  night: MoonStar,
+  animals: PawPrint,
+  songs: Music2,
+  adventure: Compass,
+};
 
 export default function ChildHomePage() {
   const { data: groups, isLoading } = useGroups();
+  const { data: continueStory } = useContinueStory();
   const [gateOpen, setGateOpen] = useState(false);
+  const visibleGroups =
+    groups?.filter((group) => (group.readyBookCount ?? group.bookCount) > 0) ?? [];
 
   return (
-    <Screen mode="child">
-      {/* Header: big rounded title at the right, subtle gear at the left (only door to parent mode). */}
-      <header className="flex items-center justify-between px-5 pb-2 pt-5">
-        <h1 className="font-display text-[32px] font-extrabold text-ink">{t.appTitle}</h1>
+    <Screen mode="child" className="overflow-hidden">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-64 overflow-hidden"
+        aria-hidden="true"
+      >
+        <div className="absolute -right-20 -top-28 h-72 w-72 rounded-full bg-[#f8dba7]/40 blur-2xl" />
+        <div className="absolute -left-12 top-16 h-44 w-44 rounded-full bg-[#d9c9e8]/35 blur-2xl" />
+      </div>
+
+      <header className="relative mx-auto flex w-full max-w-[1280px] items-center justify-between px-4 pb-3 pt-5 sm:px-6 md:px-8 md:pb-5 md:pt-7">
+        <div>
+          <div className="mb-0.5 flex items-center gap-2 text-accent-2">
+            <Sparkles className="h-4 w-4 md:h-5 md:w-5" aria-hidden="true" />
+            <span className="text-xs font-bold md:text-sm">وقتِ قصه‌ست</span>
+          </div>
+          <h1 className="font-display text-[34px] font-extrabold leading-none text-ink sm:text-[40px] md:text-[48px]">
+            {t.appTitle}
+          </h1>
+        </div>
         <button
+          type="button"
           onClick={() => setGateOpen(true)}
           aria-label={t.enterParentMode}
-          className="grid h-11 w-11 place-items-center rounded-full bg-surface/70 text-muted-2 shadow-soft active:scale-95"
+          className="grid h-12 w-12 place-items-center rounded-full border border-white/70 bg-white/75 text-muted-2 shadow-soft backdrop-blur-md transition-transform active:scale-95 md:h-14 md:w-14"
         >
-          <Settings className="h-6 w-6" />
+          <Settings className="h-6 w-6 md:h-7 md:w-7" />
         </button>
       </header>
 
-      <Content className="pt-2">
-        {isLoading ? (
-          <Loading />
-        ) : !groups || groups.length === 0 ? (
-          <EmptyState
-            icon={<BookOpen className="h-11 w-11" />}
-            title={t.emptyNoBooks}
-            hint={t.emptyNoBooksHint}
-          />
-        ) : (
-          <div className="grid grid-cols-2 gap-4">
-            {groups.map((group) => (
-              <GroupTile key={group.id} group={group} />
-            ))}
-          </div>
-        )}
+      <Content className="relative px-4 pb-10 sm:px-6 md:px-8">
+        <div className="mx-auto w-full max-w-[1280px]">
+          {isLoading ? (
+            <Loading />
+          ) : visibleGroups.length === 0 ? (
+            <EmptyState
+              icon={<BookOpen className="h-11 w-11" />}
+              title={t.emptyNoBooks}
+              hint={t.emptyNoBooksHint}
+            />
+          ) : (
+            <>
+              {continueStory && <ContinueCard story={continueStory} />}
+
+              <div className="mb-4 mt-2 flex items-end justify-between md:mb-6">
+                <div>
+                  <h2 className="font-display text-xl font-extrabold text-ink md:text-2xl">
+                    کجا قصه بخونیم؟
+                  </h2>
+                  <p className="mt-0.5 text-sm text-muted-2 md:text-base">
+                    یک دنیای قصه انتخاب کن
+                  </p>
+                </div>
+                <Sparkles
+                  className="mb-1 h-6 w-6 text-accent/80 md:h-8 md:w-8"
+                  aria-hidden="true"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3.5 min-[560px]:grid-cols-3 sm:gap-5 lg:grid-cols-4 lg:gap-6">
+                {visibleGroups.map((group) => (
+                  <GroupTile key={group.id} group={group} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       </Content>
 
-      <InstallPrompt />
       <ParentGate open={gateOpen} onClose={() => setGateOpen(false)} />
     </Screen>
   );
 }
 
+function ContinueCard({ story }: { story: ContinueStoryDTO }) {
+  const router = useRouter();
+  const progress = Math.max(
+    4,
+    Math.min(100, (story.positionSec / Math.max(story.durationSec, 1)) * 100),
+  );
+
+  return (
+    <button
+      type="button"
+      onClick={() => router.push(`/b/${story.bookId}/r/${story.readingId}`)}
+      className="group relative mb-7 flex w-full items-center gap-4 overflow-hidden rounded-[28px] p-4 text-right text-white shadow-[0_18px_40px_-24px_rgba(60,48,86,0.85)] transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/60 sm:gap-6 sm:p-5 md:mb-9 md:min-h-[190px] md:rounded-[34px] md:px-8"
+      style={{ backgroundImage: themeGradient(story.groupTheme) }}
+      aria-label={`ادامهٔ قصهٔ ${story.bookName}`}
+    >
+      <div
+        className="absolute -left-12 -top-16 h-52 w-52 rounded-full bg-white/12"
+        aria-hidden="true"
+      />
+      <Sparkles
+        className="absolute left-[34%] top-5 h-5 w-5 text-white/35 md:h-7 md:w-7"
+        aria-hidden="true"
+      />
+
+      <BookCover
+        id={story.bookId}
+        name={story.bookName}
+        coverUrl={story.coverUrl}
+        fluid
+        className="relative z-10 w-[78px] shrink-0 sm:w-[96px] md:w-[112px]"
+        coverClassName="rounded-[11px] shadow-[0_16px_30px_-14px_rgba(28,22,38,0.75)] md:rounded-[15px]"
+      />
+      <div className="relative min-w-0 flex-1">
+        <span className="text-xs font-bold text-white/70 md:text-sm">ادامه‌ی قصه</span>
+        <h2 className="mt-0.5 truncate font-display text-xl font-extrabold md:text-[30px]">
+          {story.bookName}
+        </h2>
+        <p className="mt-0.5 truncate text-xs text-white/70 md:text-base">
+          {t.withVoiceOf(story.readerName)}
+        </p>
+        <div className="mt-3 h-1.5 max-w-md overflow-hidden rounded-full bg-white/20 md:h-2">
+          <div
+            className="h-full rounded-full bg-white/85 motion-safe:transition-[width]"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      </div>
+      <span className="relative grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white text-accent-2 shadow-lg transition-transform group-active:scale-95 md:h-16 md:w-16">
+        <Play className="h-6 w-6 translate-x-[-1px] md:h-8 md:w-8" fill="currentColor" />
+      </span>
+    </button>
+  );
+}
 
 function GroupTile({ group }: { group: GroupDTO }) {
   const router = useRouter();
+  const Icon = WORLD_ICONS[group.theme] ?? BookOpen;
+  const theme = getTheme(group.theme);
+
   return (
     <button
+      type="button"
       onClick={() => router.push(`/g/${group.id}`)}
-      className="group flex flex-col items-center gap-2 active:scale-[0.97]"
+      aria-label={group.name}
+      className="group min-w-0 text-right outline-none transition-transform duration-200 active:scale-[0.98] focus-visible:rounded-[28px] focus-visible:ring-4 focus-visible:ring-accent/50"
     >
       <div
-        className="relative flex h-[128px] w-full items-end justify-center overflow-hidden rounded-tile shadow-card"
-        style={group.artUrl ? undefined : { backgroundImage: themeGradient(group.theme) }}
+        className="relative aspect-[1.15/1] overflow-hidden rounded-[24px] shadow-[0_15px_34px_-20px_rgba(70,59,49,0.65)] sm:aspect-[1.35/1] sm:rounded-[28px] md:aspect-[1.3/1] md:min-h-[190px]"
+        style={{ backgroundImage: themeGradient(group.theme) }}
       >
-        {group.artUrl && (
+        {group.artUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={group.artUrl} alt={group.name} className="absolute inset-0 h-full w-full object-cover" />
+          <img
+            src={group.artUrl}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <WorldIllustration Icon={Icon} theme={group.theme} />
         )}
-        <span className="relative mb-3 rounded-pill bg-black/25 px-3 py-1 text-[12px] font-bold text-white backdrop-blur-sm">
-          <Num>{group.bookCount}</Num> {t.book}
-        </span>
+
+        <div
+          className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/0 to-white/10"
+          aria-hidden="true"
+        />
+        <div
+          className="absolute inset-x-5 bottom-12 h-3 rounded-[50%] bg-black/10 blur-md"
+          aria-hidden="true"
+        />
+        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3.5 sm:p-4 md:p-5">
+          <span className="min-w-0 font-display text-[17px] font-extrabold leading-tight text-white drop-shadow-sm sm:text-xl md:text-[24px]">
+            {group.name}
+          </span>
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/20 text-white backdrop-blur-sm md:h-10 md:w-10">
+            <Sparkles className="h-4 w-4 md:h-5 md:w-5" aria-hidden="true" />
+          </span>
+        </div>
       </div>
-      <span className="font-display text-[16px] font-bold text-ink">{group.name}</span>
+      <span className="sr-only">
+        {theme.label}
+      </span>
     </button>
+  );
+}
+
+function WorldIllustration({ Icon, theme }: { Icon: WorldIcon; theme: string }) {
+  return (
+    <div className="absolute inset-0" aria-hidden="true">
+      <div className="absolute -left-[12%] -top-[28%] h-[72%] w-[72%] rounded-full bg-white/15" />
+      <div className="absolute right-[8%] top-[10%] h-3 w-3 rounded-full bg-white/45 sm:h-4 sm:w-4" />
+      <div className="absolute left-[18%] top-[18%] h-2 w-2 rounded-full bg-white/55" />
+      <Sparkles className="absolute left-[10%] top-[42%] h-5 w-5 text-white/45 sm:h-6 sm:w-6" />
+      <div className="absolute bottom-[17%] right-[8%] grid h-[58%] w-[58%] place-items-center rounded-full border border-white/20 bg-white/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-[2px]">
+        <Icon
+          className="h-[54%] w-[54%] text-white drop-shadow-sm"
+          strokeWidth={theme === "animals" ? 2.2 : 1.8}
+        />
+      </div>
+      <div className="absolute -bottom-[16%] -right-[8%] h-[38%] w-[118%] rounded-[50%] bg-white/13" />
+    </div>
   );
 }

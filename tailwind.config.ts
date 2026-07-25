@@ -2,8 +2,8 @@ import type { Config } from "tailwindcss";
 
 /**
  * Design tokens seeded from docs/design.md §2 (color) and §3 (type).
- * Colors are exposed as CSS variables in globals.css and referenced here so components
- * use semantic names (bg-surface, text-ink) rather than scattered hex literals.
+ * Tailwind v4 loads this file through the explicit `@config` directive in globals.css.
+ * Colors remain CSS variables so components use semantic names rather than scattered hex values.
  */
 const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
@@ -31,6 +31,7 @@ const config: Config = {
         "tag-text": "var(--color-tag-text)",
         "danger-bg": "var(--color-danger-bg)",
         "danger-text": "var(--color-danger-text)",
+        focus: "var(--color-focus)",
       },
       fontFamily: {
         sans: ["var(--font-body)", "system-ui", "sans-serif"],
@@ -46,6 +47,7 @@ const config: Config = {
         soft: "0 4px 14px -6px rgba(70,59,49,0.22)",
         cta: "0 10px 24px -8px rgba(239,154,69,0.55)",
         sheet: "0 -12px 40px -12px rgba(43,39,64,0.35)",
+        dialog: "0 24px 70px -24px rgba(43,39,64,0.45)",
       },
       keyframes: {
         "sheet-up": {

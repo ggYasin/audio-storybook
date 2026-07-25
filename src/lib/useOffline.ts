@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import {
+  automaticallyCacheRecentBook,
   downloadBookOffline,
   downloadReadingOffline,
   getAllOfflineBooks,
@@ -12,6 +13,20 @@ import {
   removeOfflineReading,
   BookOfflineManifest,
 } from "./offlineStore";
+
+/** Cache an opened story in the background and retry quietly when connectivity returns. */
+export function useAutomaticStoryCache(bookId: string) {
+  useEffect(() => {
+    if (!bookId) return;
+
+    const cache = () => {
+      void automaticallyCacheRecentBook(bookId);
+    };
+    cache();
+    window.addEventListener("online", cache);
+    return () => window.removeEventListener("online", cache);
+  }, [bookId]);
+}
 
 export function useOfflineStatus() {
   const [isOnline, setIsOnline] = useState<boolean>(

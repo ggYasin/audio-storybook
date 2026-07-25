@@ -1,4 +1,4 @@
-import { openDB, DBSchema, IDBPDatabase } from "idb";
+import { deleteDB, openDB, DBSchema, IDBPDatabase } from "idb";
 import type { BookDetailDTO, ReadingDetailDTO } from "./types";
 
 const DB_NAME = "qeseh-offline";
@@ -23,6 +23,8 @@ export interface BookOfflineManifest {
   pageCount: number;
   bookDetail: BookDetailDTO;
   downloadedAt: number;
+  /** Last full validation/download time; absent on older manifests so they are revalidated. */
+  cachedAt?: number;
   sizeBytes: number;
 }
 
@@ -51,6 +53,8 @@ interface QesehOfflineDB extends DBSchema {
 }
 
 let dbPromise: Promise<IDBPDatabase<QesehOfflineDB>> | null = null;
+const automaticDownloads = new Map<string, Promise<BookOfflineManifest | null>>();
+let privateCacheDisabled = false;
 
 function getDB() {
   if (typeof window === "undefined") return null;
@@ -70,21 +74,87 @@ function getDB() {
   return dbPromise;
 }
 
-/** Cache a single asset URL into Cache API and return its content byte size. */
-async function cacheAssetUrl(cache: Cache, url: string | null | undefined): Promise<number> {
+/** Remove private story data from this browser after the parent signs out. */
+export async function clearPrivateOfflineData(): Promise<void> {
+  privateCacheDisabled = true;
+  const pendingDownloads = [...automaticDownloads.values()];
+  await Promise.allSettled(pendingDownloads);
+  automaticDownloads.clear();
+
+  if (dbPromise) {
+    try {
+      const db = await dbPromise;
+      db.close();
+    } catch {
+      /* best-effort cleanup */
+    }
+    dbPromise = null;
+  }
+
+  if (typeof window === "undefined") return;
+
+  await Promise.allSettled([
+    "caches" in window ? caches.delete(MEDIA_CACHE_NAME) : Promise.resolve(false),
+    "caches" in window ? caches.delete(API_CACHE_NAME) : Promise.resolve(false),
+    deleteDB(DB_NAME),
+  ]);
+
+  for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+    const key = localStorage.key(index);
+    if (key?.startsWith("qeseh-progress:")) localStorage.removeItem(key);
+  }
+  notifyChange();
+}
+
+/** Cache one asset and fail the whole automatic download when a required asset is unavailable. */
+async function cacheAssetUrl(
+  cache: Cache,
+  url: string | null | undefined,
+  required = true,
+): Promise<number> {
   if (!url) return 0;
   try {
     const res = await fetch(url, { cache: "reload" });
-    if (res.ok) {
-      const clone = res.clone();
-      const blob = await res.blob();
-      await cache.put(url, clone);
-      return blob.size;
-    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const clone = res.clone();
+    const blob = await res.blob();
+    await cache.put(url, clone);
+    return blob.size;
   } catch (err) {
     console.warn("[OfflineStore] Failed to cache URL:", url, err);
+    if (required) {
+      throw new Error("ذخیرهٔ کامل قصه ممکن نشد.");
+    }
   }
   return 0;
+}
+
+/** Validate old/existing manifests so a transient partial download is retried automatically. */
+async function isBookManifestComplete(
+  db: IDBPDatabase<QesehOfflineDB>,
+  book: BookOfflineManifest,
+): Promise<boolean> {
+  if (!("caches" in window)) return false;
+  const mediaCache = await caches.open(MEDIA_CACHE_NAME);
+  const apiCache = await caches.open(API_CACHE_NAME);
+  if (!(await apiCache.match(`/api/books/${book.id}`))) return false;
+
+  const requiredBookAssets = [
+    book.coverUrl,
+    ...book.bookDetail.pages.map((page) => page.imageUrl),
+  ].filter((url): url is string => Boolean(url));
+  for (const url of requiredBookAssets) {
+    if (!(await mediaCache.match(url))) return false;
+  }
+
+  const readings = await db.getAllFromIndex("readings", "by-book", book.id);
+  for (const summary of book.bookDetail.readings) {
+    const reading = readings.find((candidate) => candidate.id === summary.id);
+    if (!reading) return false;
+    if (!(await apiCache.match(`/api/readings/${reading.id}`))) return false;
+    if (!(await mediaCache.match(reading.audioUrl))) return false;
+  }
+  return true;
 }
 
 /** Delete a cached URL from Cache API. */
@@ -156,7 +226,8 @@ export async function downloadBookOffline(
       let rBytes = 0;
       rBytes += await cacheAssetUrl(mediaCache, rDetail.audioUrl);
       if (rDetail.readerPhotoUrl) {
-        rBytes += await cacheAssetUrl(mediaCache, rDetail.readerPhotoUrl);
+        // A portrait is decorative; never block an otherwise complete playable story.
+        rBytes += await cacheAssetUrl(mediaCache, rDetail.readerPhotoUrl, false);
       }
       totalBytes += rBytes;
 
@@ -173,6 +244,8 @@ export async function downloadBookOffline(
       };
 
       await db.put("readings", readingManifest);
+    } else {
+      throw new Error("دریافت صدای قصه با خطا مواجه شد.");
     }
     downloadedCount++;
     onProgress?.(downloadedCount, totalAssets);
@@ -188,12 +261,67 @@ export async function downloadBookOffline(
     pageCount: bookDetail.pages.length,
     bookDetail,
     downloadedAt: Date.now(),
+    cachedAt: Date.now(),
     sizeBytes: totalBytes,
   };
 
   await db.put("books", bookManifest);
   notifyChange();
   return bookManifest;
+}
+
+/**
+ * Silently keep the few stories a child has opened most recently.
+ * The kid never has to understand downloads, storage, or connection state.
+ */
+export function automaticallyCacheRecentBook(
+  bookId: string,
+  recentBookLimit = 3,
+): Promise<BookOfflineManifest | null> {
+  if (
+    typeof window === "undefined" ||
+    !bookId ||
+    privateCacheDisabled ||
+    !navigator.onLine ||
+    !("caches" in window)
+  ) {
+    return Promise.resolve(null);
+  }
+
+  const active = automaticDownloads.get(bookId);
+  if (active) return active;
+
+  const task = (async () => {
+    const db = await getDB();
+    const existing = await db?.get("books", bookId);
+    const cacheIsFresh =
+      existing &&
+      Date.now() - (existing.cachedAt ?? 0) < 6 * 60 * 60 * 1000 &&
+      (await isBookManifestComplete(db!, existing));
+    const manifest = cacheIsFresh
+      ? { ...existing, downloadedAt: Date.now() }
+      : await downloadBookOffline(bookId);
+    if (db && manifest && cacheIsFresh) {
+      await db.put("books", manifest);
+      notifyChange();
+    }
+    const books = (await getAllOfflineBooks()).sort((a, b) => b.downloadedAt - a.downloadedAt);
+    for (const oldBook of books.slice(Math.max(1, Math.trunc(recentBookLimit)))) {
+      await removeOfflineBook(oldBook.id);
+    }
+    return manifest;
+  })()
+    .catch((err) => {
+      // Automatic support should never interrupt the story experience.
+      console.warn("[OfflineStore] Automatic recent-story cache skipped:", err);
+      return null;
+    })
+    .finally(() => {
+      automaticDownloads.delete(bookId);
+    });
+
+  automaticDownloads.set(bookId, task);
+  return task;
 }
 
 /** Download a single reading for offline use. */

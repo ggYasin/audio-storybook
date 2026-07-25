@@ -13,7 +13,12 @@ async function parse<T>(res: Response): Promise<T> {
   const body = isJson ? await res.json() : null;
   if (!res.ok) {
     const message = (body && body.error) || "خطایی رخ داد. دوباره تلاش کنید.";
-    if (res.status === 401 && typeof window !== "undefined" && navigator.onLine) {
+    if (
+      res.status === 401 &&
+      typeof window !== "undefined" &&
+      navigator.onLine &&
+      window.location.pathname !== "/login"
+    ) {
       // Session expired/invalid — bounce to login (only when online).
       window.location.href = "/login";
     }
@@ -26,7 +31,10 @@ export async function apiGet<T>(url: string): Promise<T> {
   try {
     return await parse<T>(await fetch(url));
   } catch (err) {
-    // If offline or fetch failed, attempt fallback to Cache API
+    // A real server response (for example 401 or 404) is authoritative. Only a
+    // transport failure may fall back to the child's automatic offline cache.
+    if (err instanceof ApiError) throw err;
+
     if (typeof window !== "undefined" && "caches" in window) {
       try {
         const cachedResponse = await caches.match(url);

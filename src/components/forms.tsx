@@ -2,15 +2,27 @@
 
 import { clsx } from "clsx";
 import { toFa } from "@/lib/persian";
-import type { InputHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
 /** Renders any content with ASCII digits converted to Persian numerals (presentation only). */
 export function Num({ children, className }: { children: string | number; className?: string }) {
   return <span className={clsx("fa-num", className)}>{toFa(children)}</span>;
 }
 
-export function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <label className="mb-1.5 block text-[14px] font-bold text-muted-2">{children}</label>;
+export function FieldLabel({
+  children,
+  htmlFor,
+}: {
+  children: React.ReactNode;
+  htmlFor?: string;
+}) {
+  const className = "mb-1.5 block text-[14px] font-bold text-muted-2";
+  if (!htmlFor) return <p className={className}>{children}</p>;
+  return (
+    <label htmlFor={htmlFor} className={className}>
+      {children}
+    </label>
+  );
 }
 
 export function TextField({
@@ -18,11 +30,14 @@ export function TextField({
   className,
   ...props
 }: { label?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  const generatedId = useId();
+  const inputId = props.id ?? generatedId;
   return (
     <div>
-      {label && <FieldLabel>{label}</FieldLabel>}
+      {label && <FieldLabel htmlFor={inputId}>{label}</FieldLabel>}
       <input
         {...props}
+        id={inputId}
         className={clsx(
           "h-[50px] w-full rounded-[16px] border-2 border-field-border bg-cream/40 px-4 text-[16px] text-ink outline-none placeholder:text-muted focus:border-accent",
           className,
@@ -37,11 +52,14 @@ export function TextArea({
   className,
   ...props
 }: { label?: string } & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const generatedId = useId();
+  const textareaId = props.id ?? generatedId;
   return (
     <div>
-      {label && <FieldLabel>{label}</FieldLabel>}
+      {label && <FieldLabel htmlFor={textareaId}>{label}</FieldLabel>}
       <textarea
         {...props}
+        id={textareaId}
         className={clsx(
           "min-h-[96px] w-full resize-none rounded-[16px] border-2 border-field-border bg-cream/40 px-4 py-3 text-[16px] text-ink outline-none placeholder:text-muted focus:border-accent",
           className,

@@ -1,124 +1,262 @@
 "use client";
 
-import { use, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Play, Pause, BookOpen } from "lucide-react";
+import { BookOpen, Pause, Play, Sparkles, Volume2 } from "lucide-react";
 import { clsx } from "clsx";
 import { Screen, Content, Header, BackButton, Loading, Avatar } from "@/components/ui";
 import { EmptyState } from "@/components/overlays";
 import { BookCover } from "@/components/BookCover";
-import { BookDownloadButton, ReadingDownloadButton } from "@/components/DownloadButton";
 import { useBook } from "@/lib/hooks";
+import { useAutomaticStoryCache } from "@/lib/useOffline";
+import { themeGradient } from "@/lib/themes";
 import { t } from "@/lib/strings";
 import type { ReadingSummaryDTO } from "@/lib/types";
 
+const PREVIEW_LENGTH_MS = 2400;
+
 /**
- * A3 · Reader picker («این قصه را کی بخواند؟»). The child picks WHO reads (a face), not a
- * filename. Shown even for a single reading. ▶ plays a short voice sample.
+ * A child sees the book first. Voice choice only becomes a decision when more than one
+ * narrator is available; preview and start are always separate, valid controls.
  */
 export default function ReaderPickerPage({ params }: { params: Promise<{ bookId: string }> }) {
   const { bookId } = use(params);
   const router = useRouter();
   const { data: book, isLoading } = useBook(bookId);
+  useAutomaticStoryCache(bookId);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+
+  const stopPreview = () => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    setPreviewingId(null);
+  };
+
+  useEffect(
+    () => () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+      if (audioRef.current) {
+        audioRef.current.onended = null;
+        audioRef.current.onerror = null;
+        audioRef.current.pause();
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (book?.readings.length === 1) {
+      router.replace(`/b/${bookId}/r/${book.readings[0].id}`);
+    }
+  }, [book, bookId, router]);
+
+  const togglePreview = (reading: ReadingSummaryDTO) => {
+    if (previewingId === reading.id) {
+      stopPreview();
+      return;
+    }
+
+    stopPreview();
+    const audio = new Audio(reading.audioUrl);
+    audioRef.current = audio;
+    audio.onended = stopPreview;
+    audio.onerror = stopPreview;
+    setPreviewingId(reading.id);
+    void audio.play().catch(stopPreview);
+    previewTimerRef.current = window.setTimeout(stopPreview, PREVIEW_LENGTH_MS);
+  };
+
+  const openReading = (readingId: string) => {
+    stopPreview();
+    router.push(`/b/${bookId}/r/${readingId}`);
+  };
 
   return (
     <Screen mode="child">
-      <Header title={book?.name ?? ""} back={<BackButton href={book ? `/g/${book.groupId}` : "/"} />} display />
-      <Content>
-        {isLoading ? (
-          <Loading />
-        ) : !book ? (
-          <EmptyState icon={<BookOpen className="h-11 w-11" />} title={t.genericError} />
-        ) : book.readings.length === 0 ? (
-          <EmptyState
-            icon={<BookOpen className="h-11 w-11" />}
-            title={t.emptyNoReadings}
-            hint={t.emptyNoReadingsHint}
-          />
-        ) : (
-          <>
-            <div className="flex flex-col items-center gap-3 py-3">
-              <BookCover id={book.id} name={book.name} coverUrl={book.coverUrl} width={84} height={132} />
-              <p className="text-center font-display text-xl font-bold text-ink">{t.whoReads}</p>
-              <BookDownloadButton bookId={book.id} />
+      <Header
+        title={book?.name ?? ""}
+        back={<BackButton href={book ? `/g/${book.groupId}` : "/"} />}
+        display
+      />
+      <Content className="px-4 pb-10 sm:px-6 md:px-8">
+        <div className="mx-auto w-full max-w-[1120px]">
+          {isLoading ? (
+            <Loading />
+          ) : !book ? (
+            <EmptyState icon={<BookOpen className="h-11 w-11" />} title={t.genericError} />
+          ) : book.readings.length === 1 ? (
+            <Loading />
+          ) : book.readings.length === 0 ? (
+            <EmptyState
+              icon={<BookOpen className="h-11 w-11" />}
+              title={t.emptyNoReadings}
+              hint={t.emptyNoReadingsHint}
+            />
+          ) : (
+            <div className="grid items-stretch gap-5 pt-2 md:grid-cols-[minmax(250px,0.82fr)_minmax(360px,1.18fr)] md:gap-7 lg:gap-10">
+              <BookHero
+                id={book.id}
+                name={book.name}
+                description={book.description}
+                coverUrl={book.coverUrl}
+                theme={book.groupTheme}
+              />
+
+              <section className="flex min-w-0 flex-col justify-center rounded-[28px] bg-white/70 p-4 shadow-soft backdrop-blur-sm sm:p-5 md:min-h-[480px] md:rounded-[32px] md:p-7">
+                <div className="mb-5 text-center md:mb-6 md:text-right">
+                  <span className="mb-2 inline-grid h-10 w-10 place-items-center rounded-full bg-fill-2 text-accent-2">
+                    <Volume2 className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <h2 className="font-display text-[24px] font-extrabold text-ink md:text-[30px]">
+                    {t.whoReads}
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-2 md:text-base">
+                    صدای دوست‌داشتنی‌ات را انتخاب کن
+                  </p>
+                </div>
+                <div className="grid gap-3 xl:grid-cols-2">
+                  {book.readings.map((reading, index) => (
+                    <ReaderChoice
+                      key={reading.id}
+                      reading={reading}
+                      highlighted={index === 0}
+                      previewing={previewingId === reading.id}
+                      onPreview={() => togglePreview(reading)}
+                      onOpen={() => openReading(reading.id)}
+                    />
+                  ))}
+                </div>
+              </section>
             </div>
-            <div className="flex flex-col gap-3">
-              {book.readings.map((reading, i) => (
-                <ReaderRow
-                  key={reading.id}
-                  reading={reading}
-                  highlighted={i === 0}
-                  onOpen={() => router.push(`/b/${bookId}/r/${reading.id}`)}
-                />
-              ))}
-            </div>
-          </>
-        )}
+          )}
+        </div>
       </Content>
     </Screen>
   );
 }
 
-function ReaderRow({
+function BookHero({
+  id,
+  name,
+  description,
+  coverUrl,
+  theme,
+}: {
+  id: string;
+  name: string;
+  description: string;
+  coverUrl: string | null;
+  theme: string;
+}) {
+  return (
+    <section
+      className="relative flex min-h-[300px] items-center justify-center overflow-hidden rounded-[28px] p-6 sm:min-h-[360px] md:min-h-[480px] md:rounded-[32px] md:p-9"
+      style={{ backgroundImage: themeGradient(theme) }}
+    >
+      <div
+        className="absolute -right-16 -top-20 h-56 w-56 rounded-full border border-white/15 bg-white/10"
+        aria-hidden="true"
+      />
+      <div
+        className="absolute -bottom-20 -left-16 h-64 w-64 rounded-full border border-white/15 bg-white/10"
+        aria-hidden="true"
+      />
+      <Sparkles
+        className="absolute left-7 top-7 h-7 w-7 text-white/45"
+        aria-hidden="true"
+      />
+
+      <div className="relative flex w-full flex-col items-center">
+        <BookCover
+          id={id}
+          name={name}
+          coverUrl={coverUrl}
+          fluid
+          className="w-[42%] min-w-[128px] max-w-[205px]"
+          coverClassName="rounded-[16px] shadow-[0_24px_40px_-18px_rgba(37,26,43,0.75)] md:rounded-[20px]"
+        />
+        <h1 className="mt-5 text-center font-display text-[24px] font-extrabold leading-tight text-white drop-shadow-sm md:text-[30px]">
+          {name}
+        </h1>
+        {description.trim() && (
+          <p className="mt-1.5 line-clamp-2 max-w-md text-center text-sm leading-6 text-white/80 md:text-base">
+            {description}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ReaderChoice({
   reading,
   highlighted,
+  previewing,
+  onPreview,
   onOpen,
 }: {
   reading: ReadingSummaryDTO;
   highlighted: boolean;
+  previewing: boolean;
+  onPreview: () => void;
   onOpen: () => void;
 }) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState(false);
-
-  const togglePreview = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!audioRef.current) {
-      audioRef.current = new Audio(reading.audioUrl);
-      audioRef.current.onended = () => setPlaying(false);
-      audioRef.current.onpause = () => setPlaying(false);
-    }
-    const el = audioRef.current;
-    if (playing) {
-      el.pause();
-      setPlaying(false);
-    } else {
-      el.currentTime = 0;
-      void el.play();
-      setPlaying(true);
-      // Preview a ~1.4s «سلام» sample, then stop.
-      window.setTimeout(() => {
-        if (!el.paused) {
-          el.pause();
-          setPlaying(false);
-        }
-      }, 1400);
-    }
-  };
-
   return (
-    <button
-      onClick={onOpen}
+    <article
       className={clsx(
-        "flex items-center gap-3 rounded-card bg-surface p-3 text-right shadow-soft active:scale-[0.99]",
-        highlighted && "ring-2 ring-accent-2",
+        "rounded-[22px] border-2 bg-white p-3.5 shadow-soft transition-colors md:p-4",
+        highlighted ? "border-accent/70" : "border-transparent",
       )}
-      style={highlighted ? { boxShadow: "0 0 0 4px rgba(239,154,69,0.15)" } : undefined}
     >
-      <Avatar src={reading.readerPhotoUrl} name={reading.readerName} size={64} ring={highlighted} />
-      <span className="min-w-0 flex-1 truncate text-[17px] font-bold text-ink">
-        {t.withVoiceOf(reading.readerName)}
-      </span>
-      <ReadingDownloadButton readingId={reading.id} />
-      <span
-        onClick={togglePreview}
-        role="button"
-        aria-label={t.preview}
-        className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-fill-2 text-accent-2 active:scale-95"
-      >
-        {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
-      </span>
-    </button>
+      <div className="flex items-center gap-3">
+        <Avatar
+          src={reading.readerPhotoUrl}
+          name={reading.readerName}
+          size={64}
+          ring={highlighted}
+        />
+        <span className="min-w-0 flex-1 truncate text-[16px] font-extrabold text-ink md:text-[17px]">
+          {t.withVoiceOf(reading.readerName)}
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="hcta flex h-12 items-center justify-center gap-1.5 rounded-full px-4 text-[15px] font-extrabold transition-transform active:scale-[0.98]"
+          aria-label={`شروع قصه ${t.withVoiceOf(reading.readerName)}`}
+        >
+          <BookOpen className="h-5 w-5" aria-hidden="true" />
+          {t.start}
+        </button>
+        <button
+          type="button"
+          onClick={onPreview}
+          aria-label={`${t.preview} ${t.withVoiceOf(reading.readerName)}`}
+          aria-pressed={previewing}
+          className={clsx(
+            "grid h-12 w-12 place-items-center rounded-full transition-transform active:scale-95",
+            previewing ? "bg-accent-2 text-white" : "bg-fill-2 text-accent-2",
+          )}
+        >
+          {previewing ? (
+            <Pause className="h-5 w-5" fill="currentColor" />
+          ) : (
+            <Play className="h-5 w-5 translate-x-[-1px]" fill="currentColor" />
+          )}
+        </button>
+      </div>
+    </article>
   );
 }
-

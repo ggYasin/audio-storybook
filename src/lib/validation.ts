@@ -26,7 +26,9 @@ export const groupReorderSchema = z.object({
 export const bookCreateSchema = z.object({
   name: nonEmpty,
   description: optionalText,
-  groupId: z.string().min(1),
+  // Parent quick-add does not expose the organizational world hierarchy.
+  // Existing callers may still choose a world explicitly.
+  groupId: z.string().min(1).optional(),
 });
 export const bookUpdateSchema = z.object({
   name: nonEmpty.optional(),
@@ -64,6 +66,13 @@ export const readingUpdateSchema = z.object({
   readerId: z.string().min(1).optional(),
   durationSec: z.coerce.number().min(0).optional(),
   syncPoints: z.array(syncPointSchema).optional(),
+});
+
+export const playbackProgressSchema = z.object({
+  readingId: z.string().min(1),
+  positionSec: z.coerce.number().finite().min(0),
+  pageIndex: z.coerce.number().int().min(0),
+  completed: z.boolean().optional().default(false),
 });
 
 export type SyncPointInput = z.infer<typeof syncPointSchema>;

@@ -6,6 +6,7 @@ import type {
   PageDTO,
   ReaderDTO,
   ReadingSummaryDTO,
+  StoryLibraryItemDTO,
 } from "./types";
 
 /** Prisma → DTO mappers. Kept in one place so media-path→URL resolution is consistent. */
@@ -19,13 +20,18 @@ type PrismaGroup = {
   _count?: { books: number };
 };
 
-export function serializeGroup(g: PrismaGroup, bookCount?: number): GroupDTO {
+export function serializeGroup(
+  g: PrismaGroup,
+  bookCount?: number,
+  readyBookCount?: number,
+): GroupDTO {
   return {
     id: g.id,
     name: g.name,
     theme: g.theme,
     artUrl: mediaUrl(g.artPath),
     bookCount: bookCount ?? g._count?.books ?? 0,
+    readyBookCount: readyBookCount ?? bookCount ?? g._count?.books ?? 0,
     sortOrder: g.sortOrder,
   };
 }
@@ -97,6 +103,19 @@ export function serializeBookSummary(
     pageCount: pageCount ?? b._count?.pages ?? 0,
     readingCount: readingCount ?? b._count?.readings ?? 0,
     sortOrder: b.sortOrder,
+  };
+}
+
+export function serializeStoryLibraryItem(
+  b: PrismaBook & { groupId: string; group: { name: string; theme: string } },
+  pageCount?: number,
+  readingCount?: number,
+): StoryLibraryItemDTO {
+  return {
+    ...serializeBookSummary(b, pageCount, readingCount),
+    groupId: b.groupId,
+    groupName: b.group.name,
+    groupTheme: b.group.theme,
   };
 }
 

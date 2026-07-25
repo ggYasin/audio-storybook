@@ -3,13 +3,13 @@
 import { clsx } from "clsx";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 /**
- * Screen — the mobile app canvas. A centered max-width column that fills the viewport height,
- * painted with the mode's cream background (child vs parent, design.md §2). No fake hardware
- * bezel/status bar: on a real phone the device provides those; on desktop this reads as a
- * centered phone-width column against the neutral backdrop.
+ * Screen — the adaptive application canvas. It fills phones and tablets, then settles into a
+ * generous reading/studio width on large desktop displays. Mode-specific classes expose useful
+ * layout variables to Header, Content and BottomBar without making route components care about
+ * device breakpoints.
  */
 export function Screen({
   children,
@@ -23,19 +23,15 @@ export function Screen({
   const bg =
     mode === "parent" ? "bg-cream-parent" : mode === "dark" ? "bg-night" : "bg-cream";
   return (
-    <div className="flex min-h-[100dvh] justify-center">
+    <div className={clsx("app-viewport", `app-viewport--${mode}`)}>
       <div
         className={clsx(
-          "relative flex w-full max-w-[480px] flex-col",
+          "app-screen",
+          `app-screen--${mode}`,
           bg,
           mode === "dark" ? "text-white" : "text-ink",
           className,
         )}
-        style={{
-          minHeight: "100dvh",
-          paddingTop: "env(safe-area-inset-top)",
-          paddingBottom: "env(safe-area-inset-bottom)",
-        }}
       >
         {children}
       </div>
@@ -53,9 +49,10 @@ export function BackButton({ onClick, href }: { onClick?: () => void; href?: str
   };
   return (
     <button
+      type="button"
       onClick={handle}
       aria-label="بازگشت"
-      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface text-ink shadow-soft active:scale-95"
+      className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-surface text-ink shadow-soft transition-transform active:scale-95 motion-reduce:transition-none"
     >
       <ArrowRight className="h-5 w-5" />
     </button>
@@ -82,7 +79,7 @@ export function Header({
   return (
     <header
       className={clsx(
-        "flex items-center gap-3 px-4 pb-3 pt-4",
+        "screen-header flex items-center gap-3",
         bordered && "border-b border-hairline",
       )}
     >
@@ -121,8 +118,9 @@ export function CTAButton({
       type={type}
       onClick={onClick}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={clsx(
-        "hcta flex h-[52px] w-full items-center justify-center gap-2 rounded-pill text-[17px] font-bold disabled:opacity-60",
+        "hcta flex min-h-[52px] w-full items-center justify-center gap-2 rounded-pill px-5 py-3 text-[17px] font-bold transition-transform disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none",
         className,
       )}
     >
@@ -144,9 +142,10 @@ export function SecondaryButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={clsx(
-        "flex h-[52px] w-full items-center justify-center gap-2 rounded-pill border-2 border-field-border bg-surface text-[17px] font-bold text-ink active:scale-[0.99]",
+        "flex min-h-[52px] w-full items-center justify-center gap-2 rounded-pill border-2 border-field-border bg-surface px-5 py-3 text-[17px] font-bold text-ink transition-transform active:scale-[0.99] motion-reduce:transition-none",
         className,
       )}
     >
@@ -167,9 +166,10 @@ export function TagButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={clsx(
-        "rounded-pill px-3 py-1.5 text-[13px] font-bold active:scale-95",
+        "min-h-12 rounded-pill px-4 py-2 text-[13px] font-bold transition-transform active:scale-95 motion-reduce:transition-none",
         danger ? "bg-danger-bg text-danger-text" : "bg-tag-bg text-tag-text",
       )}
     >
@@ -230,9 +230,23 @@ export function Row({
   return (
     <div
       onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (event: KeyboardEvent<HTMLDivElement>) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
       className={clsx(
-        "flex items-center gap-3 rounded-card bg-surface p-3 shadow-soft",
-        onClick && "cursor-pointer active:scale-[0.995]",
+        "flex min-h-12 items-center gap-3 rounded-card bg-surface p-3 shadow-soft",
+        onClick &&
+          "cursor-pointer transition-transform active:scale-[0.995] motion-reduce:transition-none",
         className,
       )}
     >
@@ -244,20 +258,23 @@ export function Row({
 /** Scrollable content region that grows to fill the screen. */
 export function Content({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <main className={clsx("no-scrollbar flex-1 overflow-y-auto px-4 pb-6", className)}>
+    <main className={clsx("screen-content no-scrollbar flex-1 overflow-y-auto", className)}>
       {children}
     </main>
   );
 }
 
 /** Bottom action bar pinned under the content. */
-export function BottomBar({ children }: { children: ReactNode }) {
+export function BottomBar({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div
-      className="px-4 pb-4 pt-2"
-      style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
-    >
+    <footer className={clsx("screen-bottom-bar", className)}>
       {children}
-    </div>
+    </footer>
   );
 }

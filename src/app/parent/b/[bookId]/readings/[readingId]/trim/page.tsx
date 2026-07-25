@@ -61,7 +61,7 @@ export default function EditTrimPage({
       fd.append("durationSec", String(duration));
       fd.append("syncPoints", JSON.stringify(shifted));
       await retrim.mutateAsync({ id: readingId, fd });
-      router.replace(`/parent/b/${bookId}/readings`);
+      router.replace(`/parent/b/${bookId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : t.genericError);
       setBusy(false);
@@ -70,7 +70,7 @@ export default function EditTrimPage({
 
   if (!book || !reading || !buffer) {
     return (
-      <Screen mode="parent">
+      <Screen mode="parent" className="max-w-none!">
         <Header title={t.trimAudio} back={<BackButton href={`/parent/b/${bookId}/readings`} />} bordered />
         <Loading />
       </Screen>
@@ -78,11 +78,17 @@ export default function EditTrimPage({
   }
 
   return (
-    <Screen mode="parent">
-      <Header title={t.trimAudio} back={<BackButton href={`/parent/b/${bookId}/readings`} />} bordered />
-      <Content>
+    <Screen mode="parent" className="max-w-none!">
+      <Header title={t.trimAudio} back={<BackButton href={`/parent/b/${bookId}`} />} bordered />
+      <Content className="mx-auto w-full max-w-[1120px] pb-8">
         {error && <div className="mb-3"><Banner>{error}</Banner></div>}
         <div className="pt-4">
+          <div className="mb-5">
+            <h2 className="text-[20px] font-extrabold text-ink">شروع و پایان خوانش</h2>
+            <p className="mt-1 text-[14px] leading-7 text-muted-2">
+              فقط بخش دلخواه صدا پخش می‌شود؛ زمان صفحه‌ها بعد از ذخیره هماهنگ می‌ماند.
+            </p>
+          </div>
           <TrimEditor
             buffer={buffer}
             audioUrl={reading.audioUrl}
@@ -90,15 +96,17 @@ export default function EditTrimPage({
             end={trim.end}
             onChange={(start, end) => setTrim({ start, end })}
           />
-          <p className="mt-4 text-center text-[13px] text-muted-2">
+          <p className="mt-4 rounded-[16px] bg-fill-2 px-4 py-3 text-center text-[13px] text-muted-2">
             با برش ابتدای صدا، زمان صفحه‌ها به‌طور خودکار جابه‌جا می‌شود.
           </p>
         </div>
       </Content>
       <BottomBar>
-        <CTAButton onClick={save} loading={busy}>
-          {t.save}
-        </CTAButton>
+        <div className="mx-auto w-full max-w-[1120px]">
+          <CTAButton onClick={save} loading={busy}>
+            {t.save}
+          </CTAButton>
+        </div>
       </BottomBar>
     </Screen>
   );

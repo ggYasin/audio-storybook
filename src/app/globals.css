@@ -1,6 +1,4 @@
 @import "tailwindcss";
-
-
 /* Fonts shipped locally (docs/design.md §3) — Vazirmatn (body) + Baloo Bhaijaan 2 (display).
    Imported from @fontsource packages so nothing is fetched from a CDN (reachable from Iran). */
 @import "@fontsource-variable/vazirmatn/index.css";
@@ -9,6 +7,8 @@
 @import "@fontsource/baloo-bhaijaan-2/600.css";
 @import "@fontsource/baloo-bhaijaan-2/700.css";
 @import "@fontsource/baloo-bhaijaan-2/800.css";
+/* Tailwind v4 no longer discovers JavaScript/TypeScript config files automatically. */
+@config "../../tailwind.config.ts";
 
 :root {
   /* Color tokens — seeded from docs/design.md §2 */
@@ -33,28 +33,185 @@
   --color-tag-text: #7c6e59;
   --color-danger-bg: #f7dad2;
   --color-danger-text: #c05a3f;
+  --color-focus: #1676d2;
 
   --font-body: "Vazirmatn Variable", system-ui, sans-serif;
   --font-display: "Baloo Bhaijaan 2", "Vazirmatn Variable", sans-serif;
+
+  color-scheme: light;
 }
 
 * {
+  box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
 
 html,
 body {
+  min-height: 100%;
   padding: 0;
   margin: 0;
+}
+
+html {
+  background: #ded4c4;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
   font-family: var(--font-body);
   color: var(--color-ink);
-  /* App is centered in a neutral backdrop; the phone-frame component renders the cream canvas. */
   background: #ded4c4;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overscroll-behavior-x: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/*
+ * Coarse pointers need forgiving hit areas. The visual can remain a small pill or icon while its
+ * interactive box is never smaller than 48px. `manipulation` removes delayed synthetic clicks
+ * without disabling page pinch-zoom.
+ */
+:where(button, [role="button"]) {
+  min-block-size: 3rem;
+  min-inline-size: 3rem;
+  touch-action: manipulation;
+}
+
+:where(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.app-screen--dark
+  :where(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline-color: #ffd18f;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 50%, white);
+  color: var(--color-ink-strong);
+}
+
+/*
+ * Adaptive application shell. Phones and tablets use every available pixel; large desktop
+ * windows retain a comfortable maximum canvas with a quiet edge backdrop.
+ */
+.app-viewport {
+  display: flex;
+  min-height: 100svh;
+  justify-content: center;
+}
+
+.app-viewport--child {
+  background:
+    radial-gradient(circle at 15% 15%, rgba(246, 179, 106, 0.22), transparent 28rem),
+    #e8dece;
+}
+
+.app-viewport--parent {
+  background: #e5e0d6;
+}
+
+.app-viewport--dark {
+  background: #1d192b;
+}
+
+.app-screen {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100dvh;
+  width: 100%;
+  flex-direction: column;
+  padding-block-start: env(safe-area-inset-top);
+  padding-block-end: env(safe-area-inset-bottom);
+}
+
+.app-screen--child {
+  --screen-max-width: 92rem;
+  --screen-content-width: 82rem;
+  --screen-action-width: 56rem;
+  max-width: var(--screen-max-width);
+}
+
+.app-screen--parent {
+  --screen-max-width: 96rem;
+  --screen-content-width: 84rem;
+  --screen-action-width: 56rem;
+  max-width: var(--screen-max-width);
+}
+
+.app-screen--dark {
+  --screen-max-width: 120rem;
+  --screen-content-width: 112rem;
+  --screen-action-width: 64rem;
+  max-width: var(--screen-max-width);
+}
+
+.screen-header,
+.screen-content,
+.screen-bottom-bar {
+  width: 100%;
+  margin-inline: auto;
+}
+
+.screen-header {
+  min-height: 4.5rem;
+  max-width: var(--screen-content-width);
+  padding:
+    clamp(0.8rem, 1.8vw, 1.25rem)
+    clamp(1rem, 3vw, 2rem)
+    clamp(0.7rem, 1.5vw, 1rem);
+}
+
+.screen-content {
+  max-width: var(--screen-content-width);
+  padding-inline: clamp(1rem, 3vw, 2rem);
+  padding-block-end: clamp(1.5rem, 3vw, 2.75rem);
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+.screen-bottom-bar {
+  max-width: var(--screen-action-width);
+  flex: 0 0 auto;
+  padding:
+    clamp(0.6rem, 1.5vw, 0.9rem)
+    clamp(1rem, 3vw, 2rem)
+    1rem;
+}
+
+@media (min-width: 48rem) {
+  .app-screen {
+    border-inline: 1px solid rgba(70, 59, 49, 0.07);
+  }
+
+  .screen-header {
+    min-height: 5rem;
+  }
+}
+
+@media (min-width: 96rem) {
+  .app-screen {
+    box-shadow: 0 0 70px rgba(70, 59, 49, 0.13);
+  }
 }
 
 /* The Persian display font's numerals look mismatched; force body font for tabular digits. */
@@ -68,7 +225,7 @@ body {
   direction: ltr;
 }
 
-/* Hide scrollbars inside the phone frame for a native-app feel. */
+/* Visually quiet scroll regions while retaining touch, wheel and keyboard scrolling. */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -87,20 +244,42 @@ body {
   transform: translateY(1px);
 }
 
+/* Apply to a page-turn region: vertical scrolling/pinch zoom remain native; horizontal motion is
+   reserved for the app's swipe handler. Apply `drag-handle` only to an explicit reorder handle. */
+.gesture-surface {
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-inline: contain;
+}
+
+.drag-handle {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drag-handle:active,
+.is-dragging {
+  cursor: grabbing;
+}
+
 /* Range input styled as the LTR seek/scrub bar, filling left→right. */
 .seek {
   -webkit-appearance: none;
   appearance: none;
-  height: 6px;
+  height: 48px;
+  padding-block: 21px;
   border-radius: 999px;
   background: var(--color-fill-3);
+  background-clip: content-box !important;
   outline: none;
+  touch-action: pan-x;
 }
 .seek::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: #fff;
   border: 3px solid var(--color-accent-2);
@@ -108,10 +287,25 @@ body {
   cursor: pointer;
 }
 .seek::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: #fff;
   border: 3px solid var(--color-accent-2);
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

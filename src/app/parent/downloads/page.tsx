@@ -6,7 +6,7 @@ import { Screen, Content, Header, BackButton, Loading } from "@/components/ui";
 import { EmptyState, ConfirmDialog } from "@/components/overlays";
 import { BookCover } from "@/components/BookCover";
 import { useStorageStats } from "@/lib/useOffline";
-import { removeOfflineBook, removeOfflineReading } from "@/lib/offlineStore";
+import { removeOfflineBook } from "@/lib/offlineStore";
 import { formatBytes, formatCount } from "@/lib/persian";
 import { t } from "@/lib/strings";
 
@@ -41,12 +41,12 @@ export default function DownloadsPage() {
   const usedPercentage = Math.min(100, Math.round((usedBytes / (quotaBytes || 1)) * 100));
 
   return (
-    <Screen mode="parent">
+    <Screen mode="parent" className="max-w-none!">
       <Header title={t.manageDownloads} back={<BackButton href="/parent/settings" />} bordered />
-      <Content className="flex flex-col gap-4">
+      <Content className="mx-auto flex w-full max-w-[1040px] flex-col gap-5 pb-10">
         {/* Storage Bar Card */}
-        <div className="rounded-card bg-surface p-4 shadow-soft">
-          <div className="flex items-center justify-between mb-2">
+        <div className="mt-2 rounded-[22px] bg-surface p-5 shadow-soft">
+          <div className="mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-ink">
               <HardDrive className="h-5 w-5 text-accent-2" />
               <span className="font-display text-[16px] font-bold">{t.storageUsed}</span>
@@ -56,7 +56,7 @@ export default function DownloadsPage() {
             </span>
           </div>
 
-          <div className="h-3 w-full rounded-full bg-fill overflow-hidden mb-2">
+          <div className="mb-3 h-3 w-full overflow-hidden rounded-full bg-fill">
             <div
               className="h-full bg-accent-2 transition-all duration-300 rounded-full"
               style={{ width: `${Math.max(usedPercentage, usedBytes > 0 ? 3 : 0)}%` }}
@@ -90,8 +90,9 @@ export default function DownloadsPage() {
               </button>
             </div>
 
+            <div className="grid gap-4 md:grid-cols-2">
             {books.map((b) => (
-              <div key={b.id} className="flex items-center justify-between rounded-card bg-surface p-3 shadow-soft gap-3">
+              <article key={b.id} className="flex min-h-24 items-center justify-between gap-3 rounded-[22px] bg-surface p-4 shadow-soft">
                 <BookCover id={b.id} name={b.name} coverUrl={b.coverUrl} width={50} height={70} />
                 <div className="flex-1 min-w-0">
                   <h4 className="font-display text-[16px] font-bold text-ink truncate">{b.name}</h4>
@@ -102,13 +103,14 @@ export default function DownloadsPage() {
                 <button
                   disabled={deletingId === b.id}
                   onClick={() => handleClearBook(b.id)}
-                  className="grid h-10 w-10 place-items-center rounded-full bg-danger-bg text-danger-text active:scale-95 disabled:opacity-50"
+                  className="grid h-12 w-12 place-items-center rounded-full bg-danger-bg text-danger-text transition active:scale-95 disabled:opacity-50"
                   title={t.removeDownload}
                 >
                   <Trash2 className="h-5 w-5" />
                 </button>
-              </div>
+              </article>
             ))}
+            </div>
           </div>
         )}
       </Content>

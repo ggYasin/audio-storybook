@@ -2,7 +2,8 @@ import { NextRequest } from "next/server";
 import { prisma, notDeleted } from "@/lib/db";
 import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { bookCreateSchema } from "@/lib/validation";
-import { serializeBookDetail } from "@/lib/serialize";
+import { serializeBookDetail, serializeStoryLibraryItem } from "@/lib/serialize";
+import { DEFAULT_THEME_KEY } from "@/lib/themes";
 
 const bookDetailInclude = {
   group: true,
@@ -14,16 +15,54 @@ const bookDetailInclude = {
   },
 };
 
-// POST /api/books — create an (empty) book inside a group.
+// GET /api/books — the flat parent story library (worlds remain an invisible placement detail).
+export async function GET() {
+  const denied = await requireAuth();
+  if (denied) return denied;
+  try {
+    const books = await prisma.book.findMany({
+      where: { ...notDeleted, group: notDeleted },
+      orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+      include: {
+        group: true,
+        _count: { select: { pages: true, readings: { where: notDeleted } } },
+      },
+    });
+    return ok(
+      books.map((book) =>
+        serializeStoryLibraryItem(
+          book,
+          book._count.pages,
+          book._count.readings,
+        ),
+      ),
+    );
+  } catch (err) {
+    return handleError(err);
+  }
+}
+
+// POST /api/books — quick-create a story; a world is chosen automatically when omitted.
 export async function POST(req: NextRequest) {
   const denied = await requireAuth();
   if (denied) return denied;
   try {
     const body = await req.json().catch(() => ({}));
-    const { name, description, groupId } = bookCreateSchema.parse(body);
+    const { name, description, groupId: requestedGroupId } = bookCreateSchema.parse(body);
 
-    const group = await prisma.group.findFirst({ where: { id: groupId, ...notDeleted } });
-    if (!group) return jsonError(NOT_FOUND, 404);
+    let group = requestedGroupId
+      ? await prisma.group.findFirst({ where: { id: requestedGroupId, ...notDeleted } })
+      : await prisma.group.findFirst({
+          where: notDeleted,
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        });
+    if (requestedGroupId && !group) return jsonError(NOT_FOUND, 404);
+    if (!group) {
+      group = await prisma.group.create({
+        data: { name: "قصه‌های من", theme: DEFAULT_THEME_KEY, sortOrder: 0 },
+      });
+    }
+    const groupId = group.id;
 
     const max = await prisma.book.aggregate({
       where: { groupId, ...notDeleted },

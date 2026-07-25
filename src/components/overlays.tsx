@@ -2,11 +2,93 @@
 
 import { clsx } from "clsx";
 import { Camera, ImageIcon, X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { CTAButton, SecondaryButton } from "./ui";
 import { t } from "@/lib/strings";
 
-/** Dimmed backdrop + a sheet that slides up from the bottom (design.md §5.2/§5.4). */
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Keep keyboard focus inside an open surface, close on Escape, lock background scrolling, and
+ * return focus to the control that opened it. This is shared by sheets and confirmation dialogs.
+ */
+function useModalFocus(
+  open: boolean,
+  onClose: () => void,
+  panelRef: RefObject<HTMLDivElement | null>,
+) {
+  const closeRef = useRef(onClose);
+
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const previousFocus = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const focusFrame = window.requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const preferred = panel.querySelector<HTMLElement>("[autofocus]");
+      const first = panel.querySelector<HTMLElement>(FOCUSABLE);
+      (preferred ?? first ?? panel).focus({ preventScroll: true });
+    });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (element) => element.offsetParent !== null,
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !panel.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus({ preventScroll: true });
+    };
+  }, [open, panelRef]);
+}
+
+/** Dimmed backdrop + a phone sheet that becomes a roomy tablet dialog. */
 export function BottomSheet({
   open,
   onClose,
@@ -18,30 +100,60 @@ export function BottomSheet({
   children: ReactNode;
   title?: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useModalFocus(open, onClose, panelRef);
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal>
-      <button
-        aria-label={t.cancel}
-        onClick={onClose}
-        className="absolute inset-0 animate-fade-in bg-black/40"
+    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-8">
+      <div
+        aria-hidden="true"
+        onMouseDown={onClose}
+        className="absolute inset-0 animate-fade-in bg-black/45 backdrop-blur-[2px]"
       />
-      <div className="animate-sheet-up relative z-10 w-full max-w-[480px] rounded-t-[28px] bg-surface p-5 shadow-sheet">
-        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-fill-3" />
-        {title && (
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-bold text-ink">{title}</h2>
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        aria-label={title ? undefined : t.appTitle}
+        tabIndex={-1}
+        className="animate-sheet-up relative z-10 max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-surface p-5 shadow-sheet outline-none md:max-w-[640px] md:animate-pop-in md:rounded-[30px] md:p-7"
+        style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
+      >
+        {title ? (
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-fill-3 md:hidden"
+          />
+        ) : (
+          <div className="mb-3 grid min-h-12 grid-cols-[3rem_1fr_3rem] items-center">
+            <span aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className="mx-auto h-1.5 w-10 rounded-full bg-fill-3 md:hidden"
+            />
             <button
+              type="button"
               onClick={onClose}
               aria-label={t.cancel}
-              className="grid h-9 w-9 place-items-center rounded-full bg-fill-2 text-ink"
+              className="grid h-12 w-12 place-items-center rounded-full bg-fill-2 text-ink transition-colors hover:bg-fill-3"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        )}
+        {title && (
+          <div className="mb-4 flex items-center justify-between">
+            <h2 id={titleId} className="text-lg font-bold text-ink md:text-xl">
+              {title}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t.cancel}
+              className="grid h-12 w-12 place-items-center rounded-full bg-fill-2 text-ink transition-colors hover:bg-fill-3"
             >
               <X className="h-5 w-5" />
             </button>
@@ -76,26 +188,50 @@ export function ConfirmDialog({
   danger?: boolean;
   loading?: boolean;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const messageId = useId();
+  useModalFocus(open, onCancel, panelRef);
+
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center p-6" role="dialog" aria-modal>
-      <button aria-label={t.cancel} onClick={onCancel} className="absolute inset-0 animate-fade-in bg-black/45" />
-      <div className="animate-pop-in relative z-10 w-full max-w-[340px] rounded-[24px] bg-surface p-5 text-center shadow-card">
-        <h2 className="mb-2 text-lg font-bold text-ink">{title}</h2>
-        <p className="mb-5 text-[15px] leading-relaxed text-muted-2">{message}</p>
+    <div className="fixed inset-0 z-[60] grid place-items-center p-5 md:p-8">
+      <div
+        aria-hidden="true"
+        onMouseDown={onCancel}
+        className="absolute inset-0 animate-fade-in bg-black/50 backdrop-blur-[2px]"
+      />
+      <div
+        ref={panelRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={messageId}
+        tabIndex={-1}
+        className="animate-pop-in relative z-10 w-full max-w-[380px] rounded-[26px] bg-surface p-6 text-center shadow-card outline-none md:max-w-[440px] md:p-7"
+      >
+        <h2 id={titleId} className="mb-2 text-lg font-bold text-ink md:text-xl">
+          {title}
+        </h2>
+        <p id={messageId} className="mb-5 text-[15px] leading-relaxed text-muted-2">
+          {message}
+        </p>
         {/* RTL-mirrored: destructive action at the left end. flex-row-reverse puts confirm at left. */}
         <div className="flex flex-row-reverse gap-3">
           <button
+            type="button"
             onClick={onCancel}
-            className="h-12 flex-1 rounded-pill border-2 border-field-border bg-surface font-bold text-ink"
+            className="min-h-12 flex-1 rounded-pill border-2 border-field-border bg-surface px-4 py-2 font-bold text-ink"
           >
             {t.cancel}
           </button>
           <button
+            type="button"
             onClick={onConfirm}
             disabled={loading}
+            aria-busy={loading || undefined}
             className={clsx(
-              "h-12 flex-1 rounded-pill font-bold text-white disabled:opacity-60",
+              "min-h-12 flex-1 rounded-pill px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:opacity-60",
               danger ? "bg-danger-text" : "hcta",
             )}
           >
@@ -177,13 +313,15 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="grid flex-1 place-items-center px-8 py-16 text-center">
-      <div>
-        <div className="mx-auto mb-5 grid h-24 w-24 place-items-center rounded-full bg-fill-2 text-accent-2">
+    <div className="grid flex-1 place-items-center px-6 py-12 text-center md:px-10 md:py-20">
+      <div className="max-w-md">
+        <div className="mx-auto mb-5 grid h-24 w-24 place-items-center rounded-full bg-fill-2 text-accent-2 md:h-28 md:w-28">
           {icon}
         </div>
-        <h2 className="mb-2 text-xl font-bold text-ink">{title}</h2>
-        {hint && <p className="mb-6 text-[15px] leading-relaxed text-muted-2">{hint}</p>}
+        <h2 className="mb-2 text-xl font-bold text-ink md:text-2xl">{title}</h2>
+        {hint && (
+          <p className="mb-6 text-[15px] leading-relaxed text-muted-2 md:text-base">{hint}</p>
+        )}
         {action}
       </div>
     </div>

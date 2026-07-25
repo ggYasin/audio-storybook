@@ -5,18 +5,23 @@ import { apiGet, apiJson, apiForm } from "./client";
 import type {
   BookDetailDTO,
   BookSummaryDTO,
+  ContinueStoryDTO,
   GroupDTO,
+  PlaybackProgressInput,
   ReaderDTO,
   ReadingDetailDTO,
+  StoryLibraryItemDTO,
 } from "./types";
 
 /** Query-key registry. */
 export const qk = {
   groups: ["groups"] as const,
+  stories: ["stories"] as const,
   group: (id: string) => ["group", id] as const,
   book: (id: string) => ["book", id] as const,
   readers: ["readers"] as const,
   reading: (id: string) => ["reading", id] as const,
+  continueStory: (readingId?: string) => ["continue-story", readingId ?? "latest"] as const,
 };
 
 // --- Groups ---
@@ -64,6 +69,13 @@ export function useDeleteGroup() {
 
 // --- Books ---
 
+export function useStoryLibrary() {
+  return useQuery({
+    queryKey: qk.stories,
+    queryFn: () => apiGet<StoryLibraryItemDTO[]>("/api/books"),
+  });
+}
+
 export function useBook(id: string) {
   return useQuery({
     queryKey: qk.book(id),
@@ -75,11 +87,12 @@ export function useBook(id: string) {
 export function useCreateBook() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; description?: string; groupId: string }) =>
+    mutationFn: (body: { name: string; description?: string; groupId?: string }) =>
       apiJson<BookDetailDTO>("/api/books", "POST", body),
     onSuccess: (book) => {
       qc.invalidateQueries({ queryKey: qk.group(book.groupId) });
       qc.invalidateQueries({ queryKey: qk.groups });
+      qc.invalidateQueries({ queryKey: qk.stories });
     },
   });
 }
@@ -91,6 +104,7 @@ export function useUpdateBook(groupId?: string) {
       apiJson<BookDetailDTO>(`/api/books/${id}`, "PATCH", body),
     onSuccess: (book) => {
       qc.invalidateQueries({ queryKey: qk.book(book.id) });
+      qc.invalidateQueries({ queryKey: qk.stories });
       if (groupId) qc.invalidateQueries({ queryKey: qk.group(groupId) });
     },
   });
@@ -103,6 +117,7 @@ export function useDeleteBook(groupId?: string) {
     onSuccess: () => {
       if (groupId) qc.invalidateQueries({ queryKey: qk.group(groupId) });
       qc.invalidateQueries({ queryKey: qk.groups });
+      qc.invalidateQueries({ queryKey: qk.stories });
     },
   });
 }
@@ -115,7 +130,10 @@ export function useUploadCover() {
       fd.append("file", file);
       return apiForm<BookDetailDTO>(`/api/books/${id}/cover`, fd);
     },
-    onSuccess: (book) => qc.invalidateQueries({ queryKey: qk.book(book.id) }),
+    onSuccess: (book) => {
+      qc.invalidateQueries({ queryKey: qk.book(book.id) });
+      qc.invalidateQueries({ queryKey: qk.stories });
+    },
   });
 }
 
@@ -127,7 +145,10 @@ export function useAddPages() {
       files.forEach((f) => fd.append("files", f));
       return apiForm<BookDetailDTO>(`/api/books/${id}/pages`, fd);
     },
-    onSuccess: (book) => qc.invalidateQueries({ queryKey: qk.book(book.id) }),
+    onSuccess: (book) => {
+      qc.invalidateQueries({ queryKey: qk.book(book.id) });
+      qc.invalidateQueries({ queryKey: qk.stories });
+    },
   });
 }
 
@@ -144,7 +165,10 @@ export function useDeletePage(bookId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (pageId: string) => apiJson(`/api/pages/${pageId}`, "DELETE"),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.book(bookId) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.book(bookId) });
+      qc.invalidateQueries({ queryKey: qk.stories });
+    },
   });
 }
 
@@ -217,7 +241,10 @@ export function useCreateReading(bookId: string) {
       }
       return apiJson<ReadingDetailDTO>("/api/readings", "POST", data);
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.book(bookId) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.book(bookId) });
+      qc.invalidateQueries({ queryKey: qk.stories });
+    },
   });
 }
 
@@ -235,6 +262,7 @@ export function useUpdateReading(bookId: string) {
     }) => apiJson<ReadingDetailDTO>(`/api/readings/${id}`, "PATCH", body),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: qk.book(bookId) });
+      qc.invalidateQueries({ queryKey: qk.stories });
       qc.invalidateQueries({ queryKey: qk.reading(r.id) });
     },
   });
@@ -256,6 +284,45 @@ export function useDeleteReading(bookId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => apiJson(`/api/readings/${id}`, "DELETE"),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.book(bookId) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.book(bookId) });
+      qc.invalidateQueries({ queryKey: qk.stories });
+    },
+  });
+}
+
+// --- Automatic kid progress ---
+
+export function useContinueStory(readingId?: string) {
+  return useQuery({
+    queryKey: qk.continueStory(readingId),
+    queryFn: () =>
+      apiGet<ContinueStoryDTO | null>(
+        readingId
+          ? `/api/progress?readingId=${encodeURIComponent(readingId)}`
+          : "/api/progress",
+      ),
+  });
+}
+
+export function useSavePlaybackProgress() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PlaybackProgressInput) =>
+      apiJson<{
+        saved: true;
+        positionSec: number;
+        pageIndex: number;
+        completed: boolean;
+        updatedAt: string;
+      }>(
+        "/api/progress",
+        "PUT",
+        body,
+      ),
+    onSuccess: () => {
+      // Home is normally not mounted while listening; mark its shortcut stale for return.
+      qc.invalidateQueries({ queryKey: ["continue-story"], refetchType: "none" });
+    },
   });
 }

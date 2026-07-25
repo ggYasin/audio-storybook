@@ -26,7 +26,7 @@ async function enterParentMode(page: Page) {
   await dialog.getByLabel("پاسخ").fill(String(answer));
   await dialog.getByRole("button", { name: "تأیید" }).click();
   await expect(page).toHaveURL(/\/parent$/);
-  await expect(page.getByText("حالت والدین", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "کتابخانهٔ قصه‌ها" })).toBeVisible();
 }
 
 test.describe.serial("deployed storybook", () => {
@@ -48,7 +48,7 @@ test.describe.serial("deployed storybook", () => {
     await page.getByLabel("نام کاربری").fill(username);
     await page.getByLabel("رمز عبور").fill("wrong-password");
     await page.getByRole("button", { name: "ورود" }).click();
-    await expect(page.getByText("نام کاربری یا رمز عبور درست نیست.")).toBeVisible();
+    await expect(page.getByText("نام کاربری یا رمز عبور نادرست است.")).toBeVisible();
 
     await page.getByLabel("رمز عبور").fill(password);
     await page.getByRole("button", { name: "ورود" }).click();
@@ -57,64 +57,132 @@ test.describe.serial("deployed storybook", () => {
     const cookies = await page.context().cookies();
     const session = cookies.find((cookie) => cookie.name === "sb_session");
     expect(session?.httpOnly).toBe(true);
-    expect(session?.secure).toBe(true);
+    expect(session?.secure).toBe(new URL(page.url()).protocol === "https:");
   });
 
-  test("browses the seeded child reading and opens synchronized playback", async ({ page }) => {
+  test("browses a ready story, opens playback, and swipes a page", async ({ page }, testInfo) => {
     await login(page);
-    await page.getByRole("button", { name: /قصه‌های حیوانات/ }).click();
-    await expect(page.getByText("خرگوش کوچولو", { exact: true })).toBeVisible();
-    await page.getByText("خرگوش کوچولو", { exact: true }).click();
-    await page.getByText("با صدای بابا", { exact: true }).click();
-    await expect(page.getByText("۱ / ۶", { exact: true })).toBeVisible();
+
+    const groupsResponse = await page.request.get("/api/groups");
+    expect(groupsResponse.status()).toBe(200);
+    const groups = (await groupsResponse.json()) as Array<{
+      id: string;
+      name: string;
+      readyBookCount: number;
+    }>;
+    const group = groups.find((candidate) => candidate.readyBookCount > 0);
+    expect(group, "at least one child-ready story world should exist").toBeTruthy();
+
+    const groupResponse = await page.request.get(`/api/groups/${group!.id}`);
+    expect(groupResponse.status()).toBe(200);
+    const groupDetail = (await groupResponse.json()) as {
+      books: Array<{ id: string; name: string; pageCount: number; readingCount: number }>;
+    };
+    const book = groupDetail.books.find(
+      (candidate) => candidate.pageCount > 1 && candidate.readingCount > 0,
+    );
+    expect(book, "at least one multi-page playable story should exist").toBeTruthy();
+
+    const bookResponse = await page.request.get(`/api/books/${book!.id}`);
+    const bookDetail = (await bookResponse.json()) as {
+      readings: Array<{ id: string; readerName: string }>;
+    };
+    const reading = bookDetail.readings[0];
+    const resetProgress = await page.request.put("/api/progress", {
+      data: {
+        readingId: reading.id,
+        positionSec: 0,
+        pageIndex: 0,
+        completed: false,
+      },
+    });
+    expect(resetProgress.status()).toBe(200);
+    await page.evaluate(
+      (readingId) => localStorage.removeItem(`qeseh-progress:${readingId}`),
+      reading.id,
+    );
+    // Reset the in-memory query cache too, making mobile/tablet projects repeatable.
+    await page.reload();
+
+    await page.getByRole("button", { name: group!.name, exact: true }).click();
+    await page.getByRole("button", { name: book!.name, exact: true }).click();
+
+    if (bookDetail.readings.length === 1) {
+      await expect(page).toHaveURL(
+        new RegExp(`/b/${book!.id}/r/${reading.id}`),
+      );
+    } else {
+      await page
+        .getByRole("button", {
+          name: `شروع قصه با صدای ${reading.readerName}`,
+        })
+        .click();
+    }
+
+    await expect(page.getByText(new RegExp(`۱\\s*/\\s*[۲-۹]`))).toBeVisible();
     await expect(page.getByRole("button", { name: "سرعت پخش" })).toBeVisible();
+
+    const firstPage = page.getByRole("img", { name: "صفحهٔ ۱" });
+    const pageBox = await firstPage.boundingBox();
+    expect(pageBox).toBeTruthy();
+    await page.mouse.move(pageBox!.x + pageBox!.width * 0.82, pageBox!.y + pageBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pageBox!.x + pageBox!.width * 0.18, pageBox!.y + pageBox!.height / 2, {
+      steps: 5,
+    });
+    await page.mouse.up();
+    await expect(page.getByText(new RegExp(`۲\\s*/\\s*[۲-۹]`))).toBeVisible();
+
+    const playerLayout = page.locator("main").first();
+    const display = await playerLayout.evaluate((element) => getComputedStyle(element).display);
+    expect(display).toBe(
+      testInfo.project.name.includes("tablet") ? "grid" : "flex",
+    );
+
+    // Let the player flush its last checkpoint, then remove test residue from “continue”.
+    await page.goto("/");
+    await page.waitForTimeout(250);
+    const completeProgress = await page.request.put("/api/progress", {
+      data: {
+        readingId: reading.id,
+        positionSec: 0,
+        pageIndex: 0,
+        completed: true,
+      },
+    });
+    expect(completeProgress.status()).toBe(200);
   });
 
-  test("creates, edits, and deletes a book through the Persian parent UI", async ({ page }) => {
+  test("creates, edits, and deletes a story through the simple parent library", async ({ page }) => {
     await login(page);
     await enterParentMode(page);
 
     const stamp = Date.now();
-    const groupName = `گروه آزمون ${stamp}`;
-    const bookName = `کتاب آزمون ${stamp}`;
+    const bookName = `قصهٔ آزمون ${stamp}`;
 
-    await page.getByRole("button", { name: "افزودن گروه" }).click();
-    await page.getByLabel("نام گروه").fill(groupName);
-    await page.getByRole("button", { name: "ذخیره" }).click();
-    await expect(page.getByText(groupName, { exact: true })).toBeVisible();
-
-    await page.getByText(groupName, { exact: true }).click();
-    await page.getByRole("button", { name: "افزودن کتاب" }).click();
+    await page.getByRole("button", { name: "افزودن قصه" }).first().click();
     await page.getByLabel("نام کتاب").fill(bookName);
     await page.getByRole("button", { name: "ذخیره" }).click();
     await expect(page).toHaveURL(/\/parent\/b\//);
 
     await page.getByLabel("توضیحات").fill("توضیح آزمون خودکار");
     await page.getByRole("button", { name: "ذخیره" }).first().click();
-    await expect(page.getByText("ذخیره شد", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "ذخیره شد" }).first()).toBeVisible();
 
-    await page.getByRole("button", { name: "حذف", exact: true }).click();
-    const bookDialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: "حذف کتاب", exact: true }).click();
+    const bookDialog = page.getByRole("alertdialog");
     await expect(bookDialog.getByText("حذف کتاب؟", { exact: true })).toBeVisible();
     await expect(bookDialog).toContainText(bookName);
     await bookDialog.getByRole("button", { name: "حذف", exact: true }).click();
-    await expect(page).toHaveURL(/\/parent\/g\//);
+    await expect(page).toHaveURL(/\/parent$/);
     await expect(page.getByText(bookName, { exact: true })).toHaveCount(0);
-
-    await page.goto("/parent");
-    const groupRow = page.locator("div").filter({ hasText: groupName }).filter({ has: page.getByRole("button", { name: "حذف" }) }).first();
-    await groupRow.getByRole("button", { name: "حذف" }).click();
-    const groupDialog = page.getByRole("dialog");
-    await expect(groupDialog).toContainText(groupName);
-    await groupDialog.getByRole("button", { name: "حذف", exact: true }).click();
-    await expect(page.getByText(groupName, { exact: true })).toHaveCount(0);
   });
 
   test("logs out from settings", async ({ page }) => {
     await login(page);
     await page.goto("/parent/settings");
     await page.getByText("خروج از حساب", { exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "خروج از حساب" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "خروج از حساب" }).click();
     await expect(page).toHaveURL(/\/login$/);
   });
 });

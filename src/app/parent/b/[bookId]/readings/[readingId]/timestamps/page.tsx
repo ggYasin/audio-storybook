@@ -36,7 +36,7 @@ export default function EditTimestampsPage({
     setError(null);
     try {
       await update.mutateAsync({ id: readingId, syncPoints: points });
-      router.replace(`/parent/b/${bookId}/readings`);
+      router.replace(`/parent/b/${bookId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : t.genericError);
     }
@@ -44,17 +44,23 @@ export default function EditTimestampsPage({
 
   if (!book || !reading) {
     return (
-      <Screen mode="parent">
+      <Screen mode="parent" className="max-w-none!">
         <Loading />
       </Screen>
     );
   }
 
   return (
-    <Screen mode="parent">
-      <Header title={t.pageTimes} back={<BackButton href={`/parent/b/${bookId}/readings`} />} bordered />
-      <Content>
+    <Screen mode="parent" className="max-w-none!">
+      <Header title={t.pageTimes} back={<BackButton href={`/parent/b/${bookId}`} />} bordered />
+      <Content className="mx-auto w-full max-w-[1120px] pb-8">
         {error && <div className="mb-3"><Banner>{error}</Banner></div>}
+        <div className="mb-5 mt-3">
+          <h2 className="text-[20px] font-extrabold text-ink">هماهنگی صدا و صفحه‌ها</h2>
+          <p className="mt-1 text-[14px] leading-7 text-muted-2">
+            صدا را پخش کنید و برای هر صفحه لحظهٔ شروعش را ثبت کنید.
+          </p>
+        </div>
         <TimestampEditor
           pages={book.pages}
           audioUrl={reading.audioUrl}
@@ -64,9 +70,11 @@ export default function EditTimestampsPage({
         />
       </Content>
       <BottomBar>
-        <CTAButton onClick={save} loading={update.isPending}>
-          {t.save}
-        </CTAButton>
+        <div className="mx-auto w-full max-w-[1120px]">
+          <CTAButton onClick={save} loading={update.isPending}>
+            {t.save}
+          </CTAButton>
+        </div>
       </BottomBar>
     </Screen>
   );

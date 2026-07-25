@@ -16,11 +16,26 @@ export async function GET() {
       include: {
         books: {
           where: notDeleted,
-          select: { id: true },
+          select: {
+            _count: {
+              select: {
+                pages: true,
+                readings: { where: notDeleted },
+              },
+            },
+          },
         },
       },
     });
-    return ok(groups.map((g) => serializeGroup(g, g.books.length)));
+    return ok(
+      groups.map((g) =>
+        serializeGroup(
+          g,
+          g.books.length,
+          g.books.filter((book) => book._count.pages > 0 && book._count.readings > 0).length,
+        ),
+      ),
+    );
   } catch (err) {
     return handleError(err);
   }
@@ -41,7 +56,7 @@ export async function POST(req: NextRequest) {
     const group = await prisma.group.create({
       data: { name, theme: theme || DEFAULT_THEME_KEY, sortOrder: (lastGroup?.sortOrder ?? 0) + 1 },
     });
-    return ok(serializeGroup(group, 0), { status: 201 });
+    return ok(serializeGroup(group, 0, 0), { status: 201 });
   } catch (err) {
     return handleError(err);
   }

@@ -76,17 +76,18 @@ model ReaderProfile {
 
 // A recording of a book (خوانش): audio file + reader + per-page sync points.
 model Reading {
-  id          String        @id @default(cuid())
+  id          String            @id @default(cuid())
   bookId      String
-  book        Book          @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  book        Book              @relation(fields: [bookId], references: [id], onDelete: Cascade)
   readerId    String
-  reader      ReaderProfile @relation(fields: [readerId], references: [id])
+  reader      ReaderProfile     @relation(fields: [readerId], references: [id])
   audioPath   String
   // Total playable duration in seconds (after trim).
-  durationSec Float         @default(0)
+  durationSec Float             @default(0)
   syncPoints  SyncPoint[]
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  progress    PlaybackProgress?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
   deletedAt   DateTime?
 
   @@index([bookId])
@@ -107,4 +108,19 @@ model SyncPoint {
 
   @@unique([readingId, pageIndex])
   @@index([readingId])
+}
+
+// The most recent listening position is saved automatically. This is intentionally
+// a single-family state rather than a child-facing profile or history system.
+model PlaybackProgress {
+  id          String   @id @default(cuid())
+  readingId   String   @unique
+  reading     Reading  @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  positionSec Float    @default(0)
+  pageIndex   Int      @default(0)
+  completed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([completed, updatedAt])
 }

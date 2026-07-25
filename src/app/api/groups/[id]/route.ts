@@ -22,7 +22,11 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     });
 
     return ok({
-      group: serializeGroup(group, books.length),
+      group: serializeGroup(
+        group,
+        books.length,
+        books.filter((book) => book._count.pages > 0 && book._count.readings > 0).length,
+      ),
       books: books.map((b) => serializeBookSummary(b, b._count.pages, b._count.readings)),
     });
   } catch (err) {

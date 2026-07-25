@@ -2,8 +2,17 @@
 
 import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, Mic, Trash2 } from "lucide-react";
-import { Screen, Content, Header, BackButton, Loading, CTAButton } from "@/components/ui";
+import {
+  Check,
+  ChevronLeft,
+  Clock,
+  ImagePlus,
+  Mic,
+  Plus,
+  Scissors,
+  Trash2,
+} from "lucide-react";
+import { Screen, Content, Header, BackButton, Loading, CTAButton, Avatar } from "@/components/ui";
 import { ConfirmDialog, PhotoSheet } from "@/components/overlays";
 import { TextField, TextArea, FieldLabel, Num } from "@/components/forms";
 import { BookCover } from "@/components/BookCover";
@@ -17,9 +26,10 @@ import {
   useDeleteBook,
   useDeletePage,
 } from "@/lib/hooks";
+import { formatDuration } from "@/lib/persian";
 import { t } from "@/lib/strings";
 
-/** B3 · Book add/edit. Name + description + cover + RTL page grid (page ۱ top-right). */
+/** One unified book workspace: overview, pages and readings stay visible together on tablets. */
 export default function BookEditPage({ params }: { params: Promise<{ bookId: string }> }) {
   const { bookId } = use(params);
   const router = useRouter();
@@ -56,23 +66,26 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
 
   if (isLoading || !book) {
     return (
-      <Screen mode="parent">
+      <Screen mode="parent" className="max-w-none!">
         <Loading />
       </Screen>
     );
   }
 
+  const hasPages = book.pages.length > 0;
+
   return (
-    <Screen mode="parent">
+    <Screen mode="parent" className="max-w-none!">
       <Header
-        title={t.edit + " " + t.book}
-        back={<BackButton href={`/parent/g/${book.groupId}`} />}
+        title={book.name}
+        back={<BackButton href="/parent" />}
         bordered
         action={
           <button
+            type="button"
             onClick={save}
-            disabled={updateBook.isPending}
-            className="flex items-center gap-1 rounded-pill bg-accent-2 px-4 py-1.5 text-[14px] font-bold text-white shadow-cta disabled:opacity-60"
+            disabled={updateBook.isPending || !name.trim()}
+            className="flex min-h-11 items-center gap-2 rounded-pill bg-accent-2 px-4 text-[14px] font-bold text-white shadow-cta disabled:opacity-60"
           >
             {savedFlash ? <Check className="h-4 w-4" /> : null}
             {savedFlash ? t.saved : t.save}
@@ -80,81 +93,187 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
         }
       />
 
-      <Content>
-        <div className="flex flex-col gap-4 pt-1">
-          <TextField label={t.bookName} value={name} onChange={(e) => setName(e.target.value)} />
-          <TextArea
-            label={t.description}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder={t.description}
-          />
-
-          {/* Cover row */}
-          <div>
-            <FieldLabel>{t.coverPhoto}</FieldLabel>
-            <div className="flex items-center gap-3 rounded-[16px] border-2 border-field-border bg-cream/40 p-3">
-              <BookCover id={book.id} name={book.name} coverUrl={book.coverUrl} width={44} height={64} />
-              <span className="flex-1 text-[14px] text-muted-2">{t.coverPhoto}</span>
-              <button
-                onClick={() => setCoverSheet(true)}
-                className="rounded-pill bg-tag-bg px-3 py-1.5 text-[13px] font-bold text-tag-text"
-              >
-                {t.change}
-              </button>
+      <Content className="mx-auto w-full max-w-[1240px] pb-10">
+        <div className="grid gap-5 py-3 md:grid-cols-[280px_minmax(0,1fr)] md:items-start">
+          <aside className="rounded-[24px] bg-surface p-4 shadow-soft md:sticky md:top-4">
+            <div className="mb-5 flex items-center gap-4 md:flex-col">
+              <BookCover
+                id={book.id}
+                name={name || book.name}
+                coverUrl={book.coverUrl}
+                width={3}
+                height={4}
+                fluid
+                className="w-28 shrink-0 md:w-full md:max-w-48"
+              />
+              <div className="min-w-0 flex-1 text-right md:w-full">
+                <FieldLabel>{t.coverPhoto}</FieldLabel>
+                <button
+                  type="button"
+                  onClick={() => setCoverSheet(true)}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[14px] bg-fill-2 px-4 text-[14px] font-bold text-tag-text transition active:scale-[0.98]"
+                >
+                  <ImagePlus className="h-5 w-5" />
+                  {book.coverUrl ? t.change : t.add}
+                </button>
+              </div>
             </div>
-          </div>
 
-          {/* Pages */}
-          <div>
-            <div className="mb-2 flex items-baseline justify-between">
-              <FieldLabel>
-                {t.pages} (<Num>{book.pages.length}</Num>)
-              </FieldLabel>
-              <span className="text-[12px] text-muted">{t.dragToReorder}</span>
+            <div className="flex flex-col gap-4">
+              <TextField label={t.bookName} value={name} onChange={(e) => setName(e.target.value)} />
+              <TextArea
+                label={t.description}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={t.description}
+              />
+              <CTAButton onClick={save} loading={updateBook.isPending} disabled={!name.trim()}>
+                {savedFlash ? t.saved : t.save}
+              </CTAButton>
             </div>
-            <SortablePageGrid
-              pages={book.pages}
-              onReorder={(order) => reorderPages.mutate({ id: bookId, order })}
-              onAdd={() => setPagesSheet(true)}
-              onDelete={(pageId) => deletePage.mutate(pageId)}
-            />
-          </div>
+          </aside>
 
-          {/* Jump to readings (B4) */}
-          <button
-            onClick={() => router.push(`/parent/b/${bookId}/readings`)}
-            className="mt-2 flex items-center gap-3 rounded-card bg-surface p-4 shadow-soft active:scale-[0.99]"
-          >
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-fill-2 text-accent-2">
-              <Mic className="h-5 w-5" />
-            </span>
-            <span className="flex-1 text-right text-[16px] font-bold text-ink">
-              {t.reading}‌ها (<Num>{book.readingCount}</Num>)
-            </span>
-            <ChevronLeft className="h-5 w-5 text-muted" />
-          </button>
+          <div className="flex min-w-0 flex-col gap-5">
+            <section className="rounded-[24px] bg-surface p-4 shadow-soft sm:p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[18px] font-extrabold text-ink sm:text-[20px]">
+                    {t.pages} <span className="text-muted">(<Num>{book.pages.length}</Num>)</span>
+                  </h2>
+                  <p className="mt-1 text-[12px] leading-6 text-muted sm:text-[13px]">
+                    برای جابه‌جایی، دستگیرهٔ هر صفحه را بکشید یا از دکمه‌های کنار آن استفاده کنید.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPagesSheet(true)}
+                  className="flex min-h-11 items-center gap-2 rounded-pill bg-fill-2 px-4 text-[14px] font-bold text-accent-2 transition active:scale-[0.98]"
+                >
+                  <Plus className="h-5 w-5" />
+                  {t.add} {t.page}
+                </button>
+              </div>
+              <SortablePageGrid
+                pages={book.pages}
+                onReorder={async (order) => {
+                  await reorderPages.mutateAsync({ id: bookId, order });
+                }}
+                onAdd={() => setPagesSheet(true)}
+                onDelete={(pageId) => deletePage.mutate(pageId)}
+              />
+            </section>
+
+            <section className="rounded-[24px] bg-surface p-4 shadow-soft sm:p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[18px] font-extrabold text-ink sm:text-[20px]">
+                    {t.reading}‌ها <span className="text-muted">(<Num>{book.readings.length}</Num>)</span>
+                  </h2>
+                  <p className="mt-1 text-[12px] leading-6 text-muted sm:text-[13px]">
+                    صدای راوی‌ها و زمان ورق خوردن صفحه‌ها را همین‌جا پیدا می‌کنید.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/parent/b/${bookId}/readings/new`)}
+                  disabled={!hasPages}
+                  className="flex min-h-11 items-center gap-2 rounded-pill bg-accent-2 px-4 text-[14px] font-bold text-white shadow-cta disabled:opacity-50"
+                >
+                  <Plus className="h-5 w-5" />
+                  {t.addReading}
+                </button>
+              </div>
+
+              {!hasPages ? (
+                <div className="rounded-[18px] bg-danger-bg px-4 py-3 text-[14px] font-bold text-danger-text">
+                  ابتدا برای کتاب صفحه اضافه کنید.
+                </div>
+              ) : book.readings.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => router.push(`/parent/b/${bookId}/readings/new`)}
+                  className="flex min-h-32 w-full flex-col items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-field-border text-accent-2 transition hover:bg-fill-2/40 active:scale-[0.99]"
+                >
+                  <Mic className="h-7 w-7" />
+                  <span className="font-bold">{t.addReading}</span>
+                  <span className="text-[12px] font-normal text-muted">{t.emptyNoReadingsHint}</span>
+                </button>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {book.readings.map((reading) => (
+                    <article key={reading.id} className="rounded-[18px] border border-hairline bg-cream/25 p-3.5">
+                      <div className="flex items-center gap-3">
+                        <Avatar src={reading.readerPhotoUrl} name={reading.readerName} size={52} />
+                        <div className="min-w-0 flex-1">
+                          <h3 className="truncate text-[15px] font-extrabold text-ink sm:text-[16px]">
+                            {t.withVoiceOf(reading.readerName)}
+                          </h3>
+                          <p className="fa-num mt-0.5 text-[12px] text-muted">
+                            {formatDuration(reading.durationSec)} · <Num>{reading.pageCount}</Num> {t.page}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/parent/b/${bookId}/readings`)}
+                          aria-label={`${t.edit} ${t.withVoiceOf(reading.readerName)}`}
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-fill-2 text-muted-2 transition active:scale-95"
+                        >
+                          <ChevronLeft className="h-5 w-5" />
+                        </button>
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            router.push(`/parent/b/${bookId}/readings/${reading.id}/timestamps`)
+                          }
+                          className="flex min-h-11 items-center justify-center gap-2 rounded-[13px] bg-tag-bg px-2 text-[13px] font-bold text-tag-text"
+                        >
+                          <Clock className="h-4 w-4" />
+                          {t.pageTimes}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/parent/b/${bookId}/readings/${reading.id}/trim`)}
+                          className="flex min-h-11 items-center justify-center gap-2 rounded-[13px] bg-tag-bg px-2 text-[13px] font-bold text-tag-text"
+                        >
+                          <Scissors className="h-4 w-4" />
+                          {t.trimAudio}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              {book.readings.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => router.push(`/parent/b/${bookId}/readings`)}
+                  className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-[16px] border-2 border-field-border bg-surface text-[14px] font-bold text-ink transition active:scale-[0.99]"
+                >
+                  مدیریت همهٔ خوانش‌ها
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+              )}
+            </section>
+
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[18px] border-2 border-danger-text bg-surface font-bold text-danger-text transition active:scale-[0.99]"
+            >
+              <Trash2 className="h-5 w-5" />
+              {t.delete} {t.book}
+            </button>
+          </div>
         </div>
       </Content>
-
-      <div className="px-4 pb-4 pt-2">
-        <CTAButton onClick={save} loading={updateBook.isPending}>
-          {t.save}
-        </CTAButton>
-        <button
-          type="button"
-          onClick={() => setDeleteOpen(true)}
-          className="mt-3 flex h-[50px] w-full items-center justify-center gap-2 rounded-pill border-2 border-danger-text bg-surface font-bold text-danger-text active:scale-[0.99]"
-        >
-          <Trash2 className="h-5 w-5" />
-          {t.delete}
-        </button>
-      </div>
 
       <PhotoSheet
         open={coverSheet}
         onClose={() => setCoverSheet(false)}
-        onPicked={(files) => uploadCover.mutate({ id: bookId, file: files[0] })}
+        onPicked={(files) => files[0] && uploadCover.mutate({ id: bookId, file: files[0] })}
       />
       <PhotoSheet
         open={pagesSheet}
@@ -174,7 +293,7 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
         onCancel={() => setDeleteOpen(false)}
         onConfirm={async () => {
           await deleteBook.mutateAsync(bookId);
-          router.replace(`/parent/g/${book.groupId}`);
+          router.replace("/parent");
         }}
       />
     </Screen>

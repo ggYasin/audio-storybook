@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-/** Installable mobile web app manifest (RTL, Persian). */
+/** Installable phone/tablet web app manifest (RTL, Persian). */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "قصه‌ها",
@@ -12,7 +12,7 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     id: "/",
     display: "standalone",
-    orientation: "portrait",
+    orientation: "any",
     background_color: "#FCF6EC",
     theme_color: "#FCF6EC",
     categories: ["education", "entertainment", "kids"],
@@ -26,11 +26,10 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       {
-        name: "گروه‌ها",
+        name: "دنیای قصه‌ها",
         url: "/",
         icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
       },
     ],
   };
 }
-
