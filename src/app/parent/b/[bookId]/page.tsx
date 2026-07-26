@@ -94,9 +94,9 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
       />
 
       <Content className="mx-auto w-full max-w-[1240px] pb-10">
-        <div className="grid gap-5 py-3 md:grid-cols-[280px_minmax(0,1fr)] md:items-start">
-          <aside className="rounded-[24px] bg-surface p-4 shadow-soft md:sticky md:top-4">
-            <div className="mb-5 flex items-center gap-4 md:flex-col">
+        <div className="grid gap-5 py-3 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
+          <aside className="rounded-[24px] bg-surface p-4 shadow-soft lg:sticky lg:top-4">
+            <div className="mb-5 flex items-center gap-4 lg:flex-col">
               <BookCover
                 id={book.id}
                 name={name || book.name}
@@ -104,9 +104,9 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
                 width={3}
                 height={4}
                 fluid
-                className="w-28 shrink-0 md:w-full md:max-w-48"
+                className="w-24 shrink-0 sm:w-28 lg:w-full lg:max-w-48"
               />
-              <div className="min-w-0 flex-1 text-right md:w-full">
+              <div className="min-w-0 flex-1 text-right lg:w-full">
                 <FieldLabel>{t.coverPhoto}</FieldLabel>
                 <button
                   type="button"

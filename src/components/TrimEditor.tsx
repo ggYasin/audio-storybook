@@ -78,7 +78,7 @@ export function TrimEditor({
   }, []);
 
   return (
-    <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_220px] md:items-stretch">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_220px] lg:items-stretch">
       <div className="rounded-[22px] bg-surface p-3 shadow-soft sm:p-5">
         <div
           ref={trackRef}
@@ -143,7 +143,7 @@ export function TrimEditor({
       </div>
 
       <aside className="flex flex-col gap-3 rounded-[22px] bg-surface p-4 shadow-soft">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-1">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
           <TimeCard label={t.start} value={start} />
           <TimeCard label={t.end} value={end} />
         </div>

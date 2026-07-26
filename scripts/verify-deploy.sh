@@ -30,6 +30,26 @@ if [ "$SUCCESS" -ne 1 ]; then
   exit 1
 fi
 
+# PWA metadata and icons must remain public before login or browsers downgrade installation
+# to a plain home-screen shortcut.
+echo "Testing installable PWA metadata..."
+MANIFEST_BODY=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" "${TARGET_URL}/manifest.webmanifest")
+node -e '
+const manifest = JSON.parse(process.argv[1]);
+if (manifest.display !== "standalone") process.exit(1);
+if (!manifest.icons?.some((icon) => icon.src === "/icons/icon-192.png")) process.exit(1);
+if (!manifest.icons?.some((icon) => icon.src === "/icons/icon-maskable-512.png")) process.exit(1);
+' "$MANIFEST_BODY"
+ICON_CODE=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" \
+  "${TARGET_URL}/icons/icon-192.png" -o /dev/null -w "%{http_code}")
+SW_CODE=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" \
+  "${TARGET_URL}/sw.js" -o /dev/null -w "%{http_code}")
+if [ "$ICON_CODE" != "200" ] || [ "$SW_CODE" != "200" ]; then
+  echo "❌ PWA assets unavailable (icon HTTP $ICON_CODE, service worker HTTP $SW_CODE)"
+  exit 1
+fi
+echo "✅ Manifest, icon, and service worker are public"
+
 # Login test
 echo "Testing POST /api/auth/login..."
 LOGIN_RES=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -c "$COOKIE_FILE" -X POST "${TARGET_URL}/api/auth/login" \

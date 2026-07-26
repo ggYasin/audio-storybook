@@ -86,7 +86,7 @@ export function TimestampEditor({
   const currentStamp = stampMap.get(selected);
 
   return (
-    <div className="grid gap-5 md:grid-cols-[minmax(210px,0.7fr)_minmax(0,1.3fr)] md:items-start">
+    <div className="grid gap-5 lg:grid-cols-[minmax(210px,0.7fr)_minmax(0,1.3fr)] lg:items-start">
       <div className="rounded-[22px] bg-cream/45 p-3 sm:p-4">
         <div className="relative mx-auto aspect-[3/4] w-full max-w-[280px] overflow-hidden rounded-[18px] bg-fill-2 shadow-card">
           {current && (
@@ -198,7 +198,7 @@ export function TimestampEditor({
         <CTAButton onClick={stampCurrent}>{t.setTimeForPage}</CTAButton>
       </div>
 
-      <div className="no-scrollbar flex gap-2 overflow-x-auto rounded-[18px] bg-fill-2/55 p-3 md:col-span-2">
+      <div className="no-scrollbar flex gap-2 overflow-x-auto rounded-[18px] bg-fill-2/55 p-3 lg:col-span-2">
         {pages.map((page, index) => {
           const stamped = stampMap.has(index);
           return (

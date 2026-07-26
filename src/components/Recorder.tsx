@@ -149,7 +149,7 @@ export function Recorder({
   }
 
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(180px,0.8fr)_minmax(220px,1.2fr)] md:items-center">
+    <div className="grid gap-4 lg:grid-cols-[minmax(180px,0.8fr)_minmax(220px,1.2fr)] lg:items-center">
       <div>
         <div className="mb-3 flex items-center justify-between">
           <span className="fa-num rounded-pill bg-fill-2 px-3 py-1.5 text-[13px] font-bold text-ink">

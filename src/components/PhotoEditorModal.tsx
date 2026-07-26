@@ -191,6 +191,10 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
     activeDragRef.current = null;
   };
 
+  const handlePointerCancel = () => {
+    activeDragRef.current = null;
+  };
+
   // Perform canvas crop & rotation rendering and export File
   const handleSave = async () => {
     if (!imgElement || !file) return;
@@ -266,15 +270,22 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
   if (!open || !file || !imgElement) return null;
 
   const { w: rotW, h: rotH } = getRotatedDimensions();
+  const isQuarterTurn = rotation % 180 !== 0;
+  const previewRatio = rotW / rotH;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black/90 text-white backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex flex-col overscroll-none bg-black/90 text-white backdrop-blur-md animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.editPhoto}
+    >
       {/* Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4">
+      <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-white/10 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-4">
         <button
           type="button"
           onClick={onClose}
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition active:scale-95"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white transition active:scale-95"
           aria-label={t.cancel}
         >
           <X className="h-5 w-5" />
@@ -286,7 +297,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
         <button
           type="button"
           onClick={handleReset}
-          className="flex h-10 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[13px] font-bold text-white/90 transition active:scale-95"
+          className="flex h-12 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[13px] font-bold text-white/90 transition active:scale-95"
         >
           <RefreshCw className="h-4 w-4" />
           <span>{t.resetEdit}</span>
@@ -294,32 +305,39 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
       </header>
 
       {/* Main Preview & Crop Area */}
-      <main className="relative flex flex-1 items-center justify-center overflow-hidden p-4 select-none">
+      <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-8 py-3 select-none sm:px-12 sm:py-4">
         <div
           ref={containerRef}
-          className="relative max-h-full max-w-full overflow-hidden shadow-2xl"
+          className="relative shrink-0 touch-none shadow-2xl"
           style={{
             aspectRatio: `${rotW} / ${rotH}`,
-            maxHeight: "calc(100vh - 210px)",
-            maxWidth: "calc(100vw - 32px)",
+            width: `min(calc(100vw - 4rem), calc((100dvh - 15rem) * ${previewRatio}))`,
+            height: `min(calc(100dvh - 15rem), calc((100vw - 4rem) / ${previewRatio}))`,
+            maxWidth: "100%",
+            maxHeight: "100%",
+            touchAction: "none",
+            overscrollBehavior: "none",
           }}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
+          onContextMenu={(event) => event.preventDefault()}
         >
           {/* Rotated Image Display */}
           <div
-            className="h-full w-full origin-center transition-transform duration-200"
+            className="absolute left-1/2 top-1/2 origin-center overflow-hidden transition-transform duration-200"
             style={{
-              transform: `rotate(${rotation}deg)`,
-              width: rotation % 180 !== 0 ? "100%" : "100%",
-              height: rotation % 180 !== 0 ? "100%" : "100%",
+              transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+              width: isQuarterTurn ? `${(rotH / rotW) * 100}%` : "100%",
+              height: isQuarterTurn ? `${(rotW / rotH) * 100}%` : "100%",
             }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imgElement.src}
               alt="Photo preview"
-              className="h-full w-full object-contain pointer-events-none"
+              className="pointer-events-none h-full w-full object-fill"
+              draggable={false}
             />
           </div>
 
@@ -340,7 +358,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
 
           {/* Active Interactive Crop Box */}
           <div
-            className="absolute border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.5)] touch-none cursor-move"
+            className="absolute cursor-move touch-none border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"
             style={{
               left: `${crop.x * 100}%`,
               top: `${crop.y * 100}%`,
@@ -363,34 +381,50 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
             </div>
 
             {/* Corner Resize Handles */}
-            <div
-              className="absolute -top-3 -left-3 h-7 w-7 rounded-full bg-white shadow-md cursor-nwse-resize border-2 border-black/40"
+            <button
+              type="button"
+              aria-label="تغییر اندازه از گوشهٔ بالا چپ"
+              className="absolute -left-6 -top-6 grid h-12 w-12 cursor-nwse-resize touch-none place-items-center"
               onPointerDown={(e) => handlePointerDown(e, "tl")}
-            />
-            <div
-              className="absolute -top-3 -right-3 h-7 w-7 rounded-full bg-white shadow-md cursor-nesw-resize border-2 border-black/40"
+            >
+              <span className="h-5 w-5 rounded-full border-2 border-black/50 bg-white shadow-md" />
+            </button>
+            <button
+              type="button"
+              aria-label="تغییر اندازه از گوشهٔ بالا راست"
+              className="absolute -right-6 -top-6 grid h-12 w-12 cursor-nesw-resize touch-none place-items-center"
               onPointerDown={(e) => handlePointerDown(e, "tr")}
-            />
-            <div
-              className="absolute -bottom-3 -left-3 h-7 w-7 rounded-full bg-white shadow-md cursor-nesw-resize border-2 border-black/40"
+            >
+              <span className="h-5 w-5 rounded-full border-2 border-black/50 bg-white shadow-md" />
+            </button>
+            <button
+              type="button"
+              aria-label="تغییر اندازه از گوشهٔ پایین چپ"
+              className="absolute -bottom-6 -left-6 grid h-12 w-12 cursor-nesw-resize touch-none place-items-center"
               onPointerDown={(e) => handlePointerDown(e, "bl")}
-            />
-            <div
-              className="absolute -bottom-3 -right-3 h-7 w-7 rounded-full bg-white shadow-md cursor-nwse-resize border-2 border-black/40"
+            >
+              <span className="h-5 w-5 rounded-full border-2 border-black/50 bg-white shadow-md" />
+            </button>
+            <button
+              type="button"
+              aria-label="تغییر اندازه از گوشهٔ پایین راست"
+              className="absolute -bottom-6 -right-6 grid h-12 w-12 cursor-nwse-resize touch-none place-items-center"
               onPointerDown={(e) => handlePointerDown(e, "br")}
-            />
+            >
+              <span className="h-5 w-5 rounded-full border-2 border-black/50 bg-white shadow-md" />
+            </button>
           </div>
         </div>
       </main>
 
       {/* Control Bar: Rotation & Aspect ratio */}
-      <div className="flex flex-col gap-3 border-t border-white/10 bg-black/50 p-4 backdrop-blur-md">
-        <div className="flex items-center justify-center gap-3">
+      <div className="flex shrink-0 flex-col gap-2 border-t border-white/10 bg-black/50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md sm:gap-3 sm:p-4">
+        <div className="flex items-center justify-center gap-2 sm:gap-3">
           {/* Rotate counter clockwise */}
           <button
             type="button"
             onClick={() => handleRotate(-90)}
-            className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-[13px] font-bold text-white transition active:scale-95"
+            className="flex min-h-12 items-center gap-2 rounded-xl bg-white/10 px-4 text-[13px] font-bold text-white transition active:scale-95"
             title={t.rotateCounterClockwise}
           >
             <RotateCcw className="h-4 w-4" />
@@ -401,7 +435,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
           <button
             type="button"
             onClick={() => handleRotate(90)}
-            className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-[13px] font-bold text-white transition active:scale-95"
+            className="flex min-h-12 items-center gap-2 rounded-xl bg-white/10 px-4 text-[13px] font-bold text-white transition active:scale-95"
             title={t.rotateClockwise}
           >
             <RotateCw className="h-4 w-4" />
@@ -414,7 +448,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
           <button
             type="button"
             onClick={() => applyAspectRatio("free", rotation)}
-            className={`min-h-9 rounded-pill px-3.5 text-[12px] font-bold transition ${
+            className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
               aspect === "free"
                 ? "bg-accent-2 text-white shadow-cta"
                 : "bg-white/10 text-white/80"
@@ -425,7 +459,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
           <button
             type="button"
             onClick={() => applyAspectRatio("1:1", rotation)}
-            className={`min-h-9 rounded-pill px-3.5 text-[12px] font-bold transition ${
+            className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
               aspect === "1:1"
                 ? "bg-accent-2 text-white shadow-cta"
                 : "bg-white/10 text-white/80"
@@ -436,7 +470,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
           <button
             type="button"
             onClick={() => applyAspectRatio("3:4", rotation)}
-            className={`min-h-9 rounded-pill px-3.5 text-[12px] font-bold transition ${
+            className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
               aspect === "3:4"
                 ? "bg-accent-2 text-white shadow-cta"
                 : "bg-white/10 text-white/80"
@@ -447,7 +481,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
         </div>
 
         {/* Bottom Actions */}
-        <div className="mt-1 grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:mt-1 sm:gap-3">
           <SecondaryButton
             onClick={onClose}
             className="border-white/20 bg-white/10 text-white hover:bg-white/20"

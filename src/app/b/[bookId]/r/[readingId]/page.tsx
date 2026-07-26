@@ -483,7 +483,7 @@ export default function PlayerPage({
             <Avatar src={reading.readerPhotoUrl} name={reading.readerName} size={44} />
           </header>
 
-          <main className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col md:landscape:grid md:landscape:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
+          <main className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col min-[1024px]:landscape:grid min-[1024px]:landscape:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
             <PageStage
               page={currentPage}
               pageIndex={pageIndex}
@@ -552,7 +552,7 @@ function PageStage({
   };
 
   return (
-    <section className="relative flex min-h-[260px] flex-1 items-center justify-center px-3 py-2 sm:min-h-[320px] sm:px-5 md:px-8 md:py-4 md:landscape:min-h-0 md:landscape:px-6">
+    <section className="relative flex min-h-[240px] flex-1 items-center justify-center px-3 py-2 sm:min-h-[320px] sm:px-5 md:px-8 md:py-4 min-[1024px]:landscape:min-h-0 min-[1024px]:landscape:px-6">
       <div
         className="pointer-events-none absolute inset-4 rounded-[32px] bg-[radial-gradient(circle_at_50%_45%,rgba(255,255,255,0.10),transparent_68%)]"
         aria-hidden="true"
@@ -642,8 +642,8 @@ function PlayerControls({
   const progressPercent = (safeCurrentTime / safeDuration) * 100;
 
   return (
-    <aside className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-7 md:px-9 md:landscape:flex md:landscape:min-h-0 md:landscape:flex-col md:landscape:justify-center md:landscape:border-r md:landscape:border-white/10 md:landscape:bg-black/5 md:landscape:px-7 md:landscape:pb-6">
-      <div className="mb-6 hidden items-center gap-3 md:landscape:flex">
+    <aside className="shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:px-7 sm:pt-2 md:px-9 min-[1024px]:landscape:flex min-[1024px]:landscape:min-h-0 min-[1024px]:landscape:flex-col min-[1024px]:landscape:justify-center min-[1024px]:landscape:border-r min-[1024px]:landscape:border-white/10 min-[1024px]:landscape:bg-black/5 min-[1024px]:landscape:px-7 min-[1024px]:landscape:pb-6">
+      <div className="mb-6 hidden items-center gap-3 min-[1024px]:landscape:flex">
         <Avatar src={readerPhotoUrl} name={readerName} size={56} />
         <div className="min-w-0">
           <h1 className="truncate font-display text-xl font-extrabold text-white">{bookName}</h1>
@@ -766,7 +766,7 @@ function PlayerControls({
         )}
       </div>
 
-      <p className="mt-2 text-center text-[11px] text-white/35 sm:text-xs md:landscape:mt-4">
+      <p className="mt-2 text-center text-[11px] text-white/35 sm:text-xs min-[1024px]:landscape:mt-4">
         {t.swipeToTurn}
       </p>
     </aside>
@@ -797,7 +797,7 @@ function PageRail({
           aria-label={t.pageLabel(toFa(index + 1))}
           aria-current={index === pageIndex ? "page" : undefined}
           className={clsx(
-            "fa-num grid h-7 min-w-7 shrink-0 place-items-center rounded-full text-[11px] font-extrabold transition-colors md:landscape:h-8 md:landscape:min-w-8 md:landscape:text-xs",
+            "fa-num grid h-7 min-w-7 shrink-0 place-items-center rounded-full text-[11px] font-extrabold transition-colors min-[1024px]:landscape:h-8 min-[1024px]:landscape:min-w-8 min-[1024px]:landscape:text-xs",
             index === pageIndex
               ? "bg-accent-2 text-white"
               : "bg-white/8 text-white/50 hover:bg-white/15 hover:text-white",

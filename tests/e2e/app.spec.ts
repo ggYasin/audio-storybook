@@ -35,6 +35,26 @@ test.describe.serial("deployed storybook", () => {
     expect(health.status()).toBe(200);
     await expect(health.json()).resolves.toEqual({ status: "آماده" });
 
+    const manifestResponse = await page.request.get("/manifest.webmanifest");
+    expect(manifestResponse.status()).toBe(200);
+    const manifest = (await manifestResponse.json()) as {
+      display: string;
+      start_url: string;
+      icons: Array<{ src: string; sizes: string; purpose?: string }>;
+    };
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.start_url).toBe("/?source=pwa");
+    expect(manifest.icons).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ src: "/icons/icon-192.png", sizes: "192x192" }),
+        expect.objectContaining({ src: "/icons/icon-512.png", sizes: "512x512" }),
+        expect.objectContaining({ src: "/icons/icon-maskable-512.png", purpose: "maskable" }),
+      ]),
+    );
+    const installIcon = await page.request.get("/icons/icon-192.png");
+    expect(installIcon.status()).toBe(200);
+    expect(installIcon.headers()["content-type"]).toContain("image/png");
+
     const groups = await page.request.get("/api/groups");
     expect(groups.status()).toBe(401);
     expect(await groups.text()).toContain("برای دسترسی باید وارد شوید");
@@ -57,7 +77,7 @@ test.describe.serial("deployed storybook", () => {
     const cookies = await page.context().cookies();
     const session = cookies.find((cookie) => cookie.name === "sb_session");
     expect(session?.httpOnly).toBe(true);
-    expect(session?.secure).toBe(new URL(page.url()).protocol === "https:");
+    expect(session?.secure).toBe(true);
   });
 
   test("browses a ready story, opens playback, and swipes a page", async ({ page }, testInfo) => {
@@ -168,6 +188,43 @@ test.describe.serial("deployed storybook", () => {
     await page.getByLabel("توضیحات").fill("توضیح آزمون خودکار");
     await page.getByRole("button", { name: "ذخیره" }).first().click();
     await expect(page.getByRole("button", { name: "ذخیره شد" }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "افزودن" }).first().click();
+    const galleryInput = page.locator('input[type="file"]:not([capture])').first();
+    await galleryInput.setInputFiles("public/icons/icon-192.png");
+
+    const photoEditor = page.getByRole("dialog", { name: "ویرایش عکس" });
+    await expect(photoEditor).toBeVisible();
+    const topLeftHandle = photoEditor.getByRole("button", {
+      name: "تغییر اندازه از گوشهٔ بالا چپ",
+    });
+    const editorBox = await photoEditor.boundingBox();
+    const handleBox = await topLeftHandle.boundingBox();
+    expect(editorBox).toBeTruthy();
+    expect(handleBox).toBeTruthy();
+    expect(handleBox!.width).toBeGreaterThanOrEqual(48);
+    expect(handleBox!.height).toBeGreaterThanOrEqual(48);
+    expect(handleBox!.x - editorBox!.x).toBeGreaterThanOrEqual(8);
+    await topLeftHandle.dispatchEvent("pointerdown", {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: handleBox!.x + handleBox!.width / 2,
+      clientY: handleBox!.y + handleBox!.height / 2,
+    });
+    await topLeftHandle.dispatchEvent("pointermove", {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: handleBox!.x + 24,
+      clientY: handleBox!.y + 24,
+    });
+    await topLeftHandle.dispatchEvent("pointerup", {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+    });
+    await photoEditor.getByRole("button", { name: "انصراف" }).last().click();
 
     await page.getByRole("button", { name: "حذف کتاب", exact: true }).click();
     const bookDialog = page.getByRole("alertdialog");
