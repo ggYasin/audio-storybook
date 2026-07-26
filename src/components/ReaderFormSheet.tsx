@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
-import { BottomSheet } from "./overlays";
+import { BottomSheet, PhotoSheet } from "./overlays";
 import { CTAButton, Avatar } from "./ui";
 import { TextField, Banner } from "./forms";
 import { t } from "@/lib/strings";
@@ -27,7 +27,7 @@ export function ReaderFormSheet({
   const [name, setName] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const objectUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -54,42 +54,42 @@ export function ReaderFormSheet({
   };
 
   return (
-    <BottomSheet open={open} onClose={onClose} title={initial ? t.edit : t.addReader}>
-      <div className="flex flex-col gap-5">
-        <div className="flex items-center gap-4 rounded-[18px] bg-cream/45 p-3">
-          <Avatar src={previewUrl} name={name || "؟"} size={92} />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-[14px] bg-tag-bg px-4 text-[14px] font-bold text-tag-text"
+    <>
+      <BottomSheet open={open} onClose={onClose} title={initial ? t.edit : t.addReader}>
+        <div className="flex flex-col gap-5">
+          <div className="flex items-center gap-4 rounded-[18px] bg-cream/45 p-3">
+            <Avatar src={previewUrl} name={name || "؟"} size={92} />
+            <button
+              type="button"
+              onClick={() => setPhotoSheetOpen(true)}
+              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-[14px] bg-tag-bg px-4 text-[14px] font-bold text-tag-text"
+            >
+              <Camera className="h-5 w-5" />
+              {t.changePhoto}
+            </button>
+          </div>
+          <TextField
+            label={t.readerName}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="بابا / مامان"
+            autoFocus
+          />
+          {error && <Banner>{error}</Banner>}
+          <CTAButton
+            onClick={() => name.trim() && onSubmit({ name: name.trim(), file })}
+            loading={saving}
+            disabled={!name.trim()}
           >
-            <Camera className="h-5 w-5" />
-            {t.changePhoto}
-          </button>
+            {t.save}
+          </CTAButton>
         </div>
-        <TextField
-          label={t.readerName}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="بابا / مامان"
-          autoFocus
-        />
-        {error && <Banner>{error}</Banner>}
-        <CTAButton
-          onClick={() => name.trim() && onSubmit({ name: name.trim(), file })}
-          loading={saving}
-          disabled={!name.trim()}
-        >
-          {t.save}
-        </CTAButton>
-      </div>
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => pick(e.target.files?.[0])}
+      </BottomSheet>
+      <PhotoSheet
+        open={photoSheetOpen}
+        onClose={() => setPhotoSheetOpen(false)}
+        onPicked={(files) => files[0] && pick(files[0])}
       />
-    </BottomSheet>
+    </>
   );
 }

@@ -48,6 +48,15 @@ export const t = {
   // Photo sheet (C1)
   takePhoto: "گرفتن عکس",
   chooseFromGallery: "انتخاب از گالری",
+  editPhoto: "ویرایش عکس",
+  rotate: "چرخش",
+  rotateClockwise: "چرخش به راست",
+  rotateCounterClockwise: "چرخش به چپ",
+  resetEdit: "بازنشانی",
+  aspectFree: "آزاد",
+  aspectSquare: "۱:۱ مربع",
+  aspectBook: "۳:۴ کتاب",
+  applyEdit: "اعمال و ذخیره",
 
   // Dashboard / management
   groups: "گروه‌ها",

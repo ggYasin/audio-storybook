@@ -1,0 +1,465 @@
+"use client";
+
+import { useEffect, useRef, useState, useCallback } from "react";
+import { RotateCw, RotateCcw, RefreshCw, Check, X, Crop as CropIcon } from "lucide-react";
+import { t } from "@/lib/strings";
+import { CTAButton, SecondaryButton } from "./ui";
+
+export interface CropRect {
+  x: number; // 0..1
+  y: number; // 0..1
+  w: number; // 0..1
+  h: number; // 0..1
+}
+
+type AspectRatioMode = "free" | "1:1" | "3:4";
+
+interface PhotoEditorModalProps {
+  open: boolean;
+  file: File | null;
+  onClose: () => void;
+  onConfirm: (editedFile: File) => void;
+}
+
+export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditorModalProps) {
+  const [imgElement, setImgElement] = useState<HTMLImageElement | null>(null);
+  const [rotation, setRotation] = useState<number>(0); // 0, 90, 180, 270
+  const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, w: 1, h: 1 });
+  const [aspect, setAspect] = useState<AspectRatioMode>("free");
+  const [saving, setSaving] = useState(false);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const activeDragRef = useRef<{
+    type: "move" | "tl" | "tr" | "bl" | "br";
+    startX: number;
+    startY: number;
+    initialCrop: CropRect;
+  } | null>(null);
+
+  // Load image element when file changes
+  useEffect(() => {
+    if (!open || !file) {
+      setImgElement(null);
+      setRotation(0);
+      setCrop({ x: 0, y: 0, w: 1, h: 1 });
+      setAspect("free");
+      return;
+    }
+
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      setImgElement(img);
+      setRotation(0);
+      setCrop({ x: 0, y: 0, w: 1, h: 1 });
+      setAspect("free");
+    };
+    img.src = url;
+
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [open, file]);
+
+  // Rotated dimensions
+  const getRotatedDimensions = useCallback(() => {
+    if (!imgElement) return { w: 0, h: 0 };
+    const is90 = rotation % 180 !== 0;
+    return {
+      w: is90 ? imgElement.height : imgElement.width,
+      h: is90 ? imgElement.width : imgElement.height,
+    };
+  }, [imgElement, rotation]);
+
+  // Apply Aspect ratio helper
+  const applyAspectRatio = useCallback(
+    (mode: AspectRatioMode, currentRotation: number) => {
+      if (!imgElement) return;
+      setAspect(mode);
+      if (mode === "free") return;
+
+      const is90 = currentRotation % 180 !== 0;
+      const rotW = is90 ? imgElement.height : imgElement.width;
+      const rotH = is90 ? imgElement.width : imgElement.height;
+
+      let targetRatio = 1; // 1:1
+      if (mode === "3:4") targetRatio = 3 / 4;
+
+      // Fit aspect ratio box inside 0..1 relative space
+      let newW = 1;
+      let newH = (rotW / rotH) / targetRatio;
+
+      if (newH > 1) {
+        newH = 1;
+        newW = (rotH / rotW) * targetRatio;
+      }
+
+      const newX = (1 - newW) / 2;
+      const newY = (1 - newH) / 2;
+      setCrop({ x: Math.max(0, newX), y: Math.max(0, newY), w: Math.min(1, newW), h: Math.min(1, newH) });
+    },
+    [imgElement]
+  );
+
+  // Rotate handlers
+  const handleRotate = (delta: number) => {
+    const nextRot = (rotation + delta + 360) % 360;
+    setRotation(nextRot);
+    if (aspect !== "free") {
+      applyAspectRatio(aspect, nextRot);
+    } else {
+      setCrop({ x: 0, y: 0, w: 1, h: 1 });
+    }
+  };
+
+  const handleReset = () => {
+    setRotation(0);
+    setCrop({ x: 0, y: 0, w: 1, h: 1 });
+    setAspect("free");
+  };
+
+  // Pointer drag logic for crop box
+  const handlePointerDown = (
+    e: React.PointerEvent,
+    type: "move" | "tl" | "tr" | "bl" | "br"
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+
+    activeDragRef.current = {
+      type,
+      startX: e.clientX,
+      startY: e.clientY,
+      initialCrop: { ...crop },
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!activeDragRef.current || !containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    const { type, startX, startY, initialCrop } = activeDragRef.current;
+    const dx = (e.clientX - startX) / rect.width;
+    const dy = (e.clientY - startY) / rect.height;
+
+    let { x, y, w, h } = initialCrop;
+    const MIN_SIZE = 0.1;
+
+    if (type === "move") {
+      x = Math.max(0, Math.min(1 - w, initialCrop.x + dx));
+      y = Math.max(0, Math.min(1 - h, initialCrop.y + dy));
+    } else if (type === "tl") {
+      const right = initialCrop.x + initialCrop.w;
+      const bottom = initialCrop.y + initialCrop.h;
+      x = Math.max(0, Math.min(right - MIN_SIZE, initialCrop.x + dx));
+      y = Math.max(0, Math.min(bottom - MIN_SIZE, initialCrop.y + dy));
+      w = right - x;
+      h = bottom - y;
+    } else if (type === "tr") {
+      const left = initialCrop.x;
+      const bottom = initialCrop.y + initialCrop.h;
+      const right = Math.min(1, Math.max(left + MIN_SIZE, initialCrop.x + initialCrop.w + dx));
+      y = Math.max(0, Math.min(bottom - MIN_SIZE, initialCrop.y + dy));
+      x = left;
+      w = right - left;
+      h = bottom - y;
+    } else if (type === "bl") {
+      const right = initialCrop.x + initialCrop.w;
+      const top = initialCrop.y;
+      x = Math.max(0, Math.min(right - MIN_SIZE, initialCrop.x + dx));
+      const bottom = Math.min(1, Math.max(top + MIN_SIZE, initialCrop.y + initialCrop.h + dy));
+      w = right - x;
+      h = bottom - top;
+      y = top;
+    } else if (type === "br") {
+      const left = initialCrop.x;
+      const top = initialCrop.y;
+      const right = Math.min(1, Math.max(left + MIN_SIZE, initialCrop.x + initialCrop.w + dx));
+      const bottom = Math.min(1, Math.max(top + MIN_SIZE, initialCrop.y + initialCrop.h + dy));
+      x = left;
+      y = top;
+      w = right - left;
+      h = bottom - top;
+    }
+
+    setCrop({ x, y, w, h });
+  };
+
+  const handlePointerUp = () => {
+    activeDragRef.current = null;
+  };
+
+  // Perform canvas crop & rotation rendering and export File
+  const handleSave = async () => {
+    if (!imgElement || !file) return;
+    setSaving(true);
+
+    try {
+      const is90 = rotation % 180 !== 0;
+      const origW = imgElement.width;
+      const origH = imgElement.height;
+      const rotW = is90 ? origH : origW;
+      const rotH = is90 ? origW : origH;
+
+      // 1. Draw rotated full image onto offscreen canvas
+      const rotCanvas = document.createElement("canvas");
+      rotCanvas.width = rotW;
+      rotCanvas.height = rotH;
+      const rotCtx = rotCanvas.getContext("2d");
+
+      if (!rotCtx) throw new Error("Could not get canvas context");
+
+      rotCtx.translate(rotW / 2, rotH / 2);
+      rotCtx.rotate((rotation * Math.PI) / 180);
+      rotCtx.drawImage(imgElement, -origW / 2, -origH / 2);
+
+      // 2. Crop selection
+      const cropPxX = Math.round(crop.x * rotW);
+      const cropPxY = Math.round(crop.y * rotH);
+      const cropPxW = Math.round(crop.w * rotW);
+      const cropPxH = Math.round(crop.h * rotH);
+
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = Math.max(1, cropPxW);
+      outCanvas.height = Math.max(1, cropPxH);
+      const outCtx = outCanvas.getContext("2d");
+
+      if (!outCtx) throw new Error("Could not get output canvas context");
+
+      outCtx.drawImage(
+        rotCanvas,
+        cropPxX,
+        cropPxY,
+        cropPxW,
+        cropPxH,
+        0,
+        0,
+        outCanvas.width,
+        outCanvas.height
+      );
+
+      // 3. Export to File
+      const mimeType = file.type || "image/jpeg";
+      outCanvas.toBlob(
+        (blob) => {
+          if (blob) {
+            const editedFile = new File([blob], file.name, {
+              type: mimeType,
+              lastModified: Date.now(),
+            });
+            onConfirm(editedFile);
+            onClose();
+          }
+          setSaving(false);
+        },
+        mimeType,
+        0.92
+      );
+    } catch (err) {
+      console.error("Failed to edit photo", err);
+      setSaving(false);
+    }
+  };
+
+  if (!open || !file || !imgElement) return null;
+
+  const { w: rotW, h: rotH } = getRotatedDimensions();
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-black/90 text-white backdrop-blur-md animate-in fade-in duration-200">
+      {/* Header */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4">
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition active:scale-95"
+          aria-label={t.cancel}
+        >
+          <X className="h-5 w-5" />
+        </button>
+        <div className="flex items-center gap-2 text-[16px] font-extrabold text-white">
+          <CropIcon className="h-5 w-5 text-accent-2" />
+          <span>{t.editPhoto}</span>
+        </div>
+        <button
+          type="button"
+          onClick={handleReset}
+          className="flex h-10 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[13px] font-bold text-white/90 transition active:scale-95"
+        >
+          <RefreshCw className="h-4 w-4" />
+          <span>{t.resetEdit}</span>
+        </button>
+      </header>
+
+      {/* Main Preview & Crop Area */}
+      <main className="relative flex flex-1 items-center justify-center overflow-hidden p-4 select-none">
+        <div
+          ref={containerRef}
+          className="relative max-h-full max-w-full overflow-hidden shadow-2xl"
+          style={{
+            aspectRatio: `${rotW} / ${rotH}`,
+            maxHeight: "calc(100vh - 210px)",
+            maxWidth: "calc(100vw - 32px)",
+          }}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+        >
+          {/* Rotated Image Display */}
+          <div
+            className="h-full w-full origin-center transition-transform duration-200"
+            style={{
+              transform: `rotate(${rotation}deg)`,
+              width: rotation % 180 !== 0 ? "100%" : "100%",
+              height: rotation % 180 !== 0 ? "100%" : "100%",
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={imgElement.src}
+              alt="Photo preview"
+              className="h-full w-full object-contain pointer-events-none"
+            />
+          </div>
+
+          {/* Crop Overlay Mask */}
+          <div
+            className="absolute inset-0 bg-black/60 pointer-events-none"
+            style={{
+              clipPath: `polygon(
+                0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%,
+                ${crop.x * 100}% ${crop.y * 100}%,
+                ${crop.x * 100}% ${(crop.y + crop.h) * 100}%,
+                ${(crop.x + crop.w) * 100}% ${(crop.y + crop.h) * 100}%,
+                ${(crop.x + crop.w) * 100}% ${crop.y * 100}%,
+                ${crop.x * 100}% ${crop.y * 100}%
+              )`,
+            }}
+          />
+
+          {/* Active Interactive Crop Box */}
+          <div
+            className="absolute border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.5)] touch-none cursor-move"
+            style={{
+              left: `${crop.x * 100}%`,
+              top: `${crop.y * 100}%`,
+              width: `${crop.w * 100}%`,
+              height: `${crop.h * 100}%`,
+            }}
+            onPointerDown={(e) => handlePointerDown(e, "move")}
+          >
+            {/* Grid lines */}
+            <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none">
+              <div className="border-r border-b border-white/25" />
+              <div className="border-r border-b border-white/25" />
+              <div className="border-b border-white/25" />
+              <div className="border-r border-b border-white/25" />
+              <div className="border-r border-b border-white/25" />
+              <div className="border-b border-white/25" />
+              <div className="border-r border-white/25" />
+              <div className="border-r border-white/25" />
+              <div />
+            </div>
+
+            {/* Corner Resize Handles */}
+            <div
+              className="absolute -top-3 -left-3 h-7 w-7 rounded-full bg-white shadow-md cursor-nwse-resize border-2 border-black/40"
+              onPointerDown={(e) => handlePointerDown(e, "tl")}
+            />
+            <div
+              className="absolute -top-3 -right-3 h-7 w-7 rounded-full bg-white shadow-md cursor-nesw-resize border-2 border-black/40"
+              onPointerDown={(e) => handlePointerDown(e, "tr")}
+            />
+            <div
+              className="absolute -bottom-3 -left-3 h-7 w-7 rounded-full bg-white shadow-md cursor-nesw-resize border-2 border-black/40"
+              onPointerDown={(e) => handlePointerDown(e, "bl")}
+            />
+            <div
+              className="absolute -bottom-3 -right-3 h-7 w-7 rounded-full bg-white shadow-md cursor-nwse-resize border-2 border-black/40"
+              onPointerDown={(e) => handlePointerDown(e, "br")}
+            />
+          </div>
+        </div>
+      </main>
+
+      {/* Control Bar: Rotation & Aspect ratio */}
+      <div className="flex flex-col gap-3 border-t border-white/10 bg-black/50 p-4 backdrop-blur-md">
+        <div className="flex items-center justify-center gap-3">
+          {/* Rotate counter clockwise */}
+          <button
+            type="button"
+            onClick={() => handleRotate(-90)}
+            className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-[13px] font-bold text-white transition active:scale-95"
+            title={t.rotateCounterClockwise}
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>90° -</span>
+          </button>
+
+          {/* Rotate clockwise */}
+          <button
+            type="button"
+            onClick={() => handleRotate(90)}
+            className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-[13px] font-bold text-white transition active:scale-95"
+            title={t.rotateClockwise}
+          >
+            <RotateCw className="h-4 w-4" />
+            <span>+ 90°</span>
+          </button>
+        </div>
+
+        {/* Aspect Ratio Chips */}
+        <div className="flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => applyAspectRatio("free", rotation)}
+            className={`min-h-9 rounded-pill px-3.5 text-[12px] font-bold transition ${
+              aspect === "free"
+                ? "bg-accent-2 text-white shadow-cta"
+                : "bg-white/10 text-white/80"
+            }`}
+          >
+            {t.aspectFree}
+          </button>
+          <button
+            type="button"
+            onClick={() => applyAspectRatio("1:1", rotation)}
+            className={`min-h-9 rounded-pill px-3.5 text-[12px] font-bold transition ${
+              aspect === "1:1"
+                ? "bg-accent-2 text-white shadow-cta"
+                : "bg-white/10 text-white/80"
+            }`}
+          >
+            {t.aspectSquare}
+          </button>
+          <button
+            type="button"
+            onClick={() => applyAspectRatio("3:4", rotation)}
+            className={`min-h-9 rounded-pill px-3.5 text-[12px] font-bold transition ${
+              aspect === "3:4"
+                ? "bg-accent-2 text-white shadow-cta"
+                : "bg-white/10 text-white/80"
+            }`}
+          >
+            {t.aspectBook}
+          </button>
+        </div>
+
+        {/* Bottom Actions */}
+        <div className="mt-1 grid grid-cols-2 gap-3">
+          <SecondaryButton
+            onClick={onClose}
+            className="border-white/20 bg-white/10 text-white hover:bg-white/20"
+          >
+            {t.cancel}
+          </SecondaryButton>
+          <CTAButton onClick={handleSave} loading={saving}>
+            <Check className="h-5 w-5" />
+            {t.applyEdit}
+          </CTAButton>
+        </div>
+      </div>
+    </div>
+  );
+}

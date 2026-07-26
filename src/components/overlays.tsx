@@ -6,10 +6,12 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ReactNode,
   type RefObject,
 } from "react";
 import { CTAButton, SecondaryButton } from "./ui";
+import { PhotoEditorModal } from "./PhotoEditorModal";
 import { t } from "@/lib/strings";
 
 const FOCUSABLE =
@@ -261,42 +263,93 @@ export function PhotoSheet({
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
 
-  const handle = (list: FileList | null) => {
-    if (!list || list.length === 0) return;
-    onPicked(Array.from(list));
-    onClose();
+  const [pendingQueue, setPendingQueue] = useState<File[]>([]);
+  const [currentIndex, setCurrentIndex] = useState<number>(-1);
+  const [accumulated, setAccumulated] = useState<File[]>([]);
+
+  useEffect(() => {
+    if (!open) {
+      setPendingQueue([]);
+      setCurrentIndex(-1);
+      setAccumulated([]);
+    }
+  }, [open]);
+
+  const handle = (inputEl: HTMLInputElement | null) => {
+    const list = inputEl?.files;
+    if (list && list.length > 0) {
+      const files = Array.from(list);
+      setPendingQueue(files);
+      setAccumulated([]);
+      setCurrentIndex(0);
+    }
+    if (inputEl) {
+      inputEl.value = "";
+    }
   };
 
+  const handleEditedConfirm = (editedFile: File) => {
+    const nextAcc = [...accumulated, editedFile];
+    if (currentIndex + 1 < pendingQueue.length) {
+      setAccumulated(nextAcc);
+      setCurrentIndex(currentIndex + 1);
+    } else {
+      onPicked(nextAcc);
+      setPendingQueue([]);
+      setCurrentIndex(-1);
+      setAccumulated([]);
+      onClose();
+    }
+  };
+
+  const currentEditingFile =
+    currentIndex >= 0 && currentIndex < pendingQueue.length
+      ? pendingQueue[currentIndex]
+      : null;
+
   return (
-    <BottomSheet open={open} onClose={onClose}>
-      <div className="flex flex-col gap-3">
-        <CTAButton onClick={() => cameraRef.current?.click()}>
-          <Camera className="h-5 w-5" />
-          {t.takePhoto}
-        </CTAButton>
-        <SecondaryButton onClick={() => galleryRef.current?.click()}>
-          <ImageIcon className="h-5 w-5" />
-          {t.chooseFromGallery}
-        </SecondaryButton>
-      </div>
-      <input
-        ref={cameraRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        multiple={multiple}
-        className="hidden"
-        onChange={(e) => handle(e.target.files)}
+    <>
+      <BottomSheet open={open} onClose={onClose}>
+        <div className="flex flex-col gap-3">
+          <CTAButton onClick={() => cameraRef.current?.click()}>
+            <Camera className="h-5 w-5" />
+            {t.takePhoto}
+          </CTAButton>
+          <SecondaryButton onClick={() => galleryRef.current?.click()}>
+            <ImageIcon className="h-5 w-5" />
+            {t.chooseFromGallery}
+          </SecondaryButton>
+        </div>
+        <input
+          ref={cameraRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => handle(e.currentTarget)}
+        />
+        <input
+          ref={galleryRef}
+          type="file"
+          accept="image/*"
+          multiple={multiple}
+          className="hidden"
+          onChange={(e) => handle(e.currentTarget)}
+        />
+      </BottomSheet>
+
+      <PhotoEditorModal
+        open={Boolean(currentEditingFile)}
+        file={currentEditingFile}
+        onClose={() => {
+          setPendingQueue([]);
+          setCurrentIndex(-1);
+          setAccumulated([]);
+          onClose();
+        }}
+        onConfirm={handleEditedConfirm}
       />
-      <input
-        ref={galleryRef}
-        type="file"
-        accept="image/*"
-        multiple={multiple}
-        className="hidden"
-        onChange={(e) => handle(e.target.files)}
-      />
-    </BottomSheet>
+    </>
   );
 }
 

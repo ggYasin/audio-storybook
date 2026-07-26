@@ -546,9 +546,9 @@ function PageStage({
       return;
     }
 
-    // RTL book direction: a left swipe advances; a right swipe goes back.
-    if (dx < 0 && pageIndex < totalPages - 1) onNext();
-    if (dx > 0 && pageIndex > 0) onPrevious();
+    // Reversed swipe direction: left-to-right (dx > 0) advances to next page; right-to-left (dx < 0) goes to previous page.
+    if (dx > 0 && pageIndex < totalPages - 1) onNext();
+    if (dx < 0 && pageIndex > 0) onPrevious();
   };
 
   return (
