@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma, notDeleted } from "@/lib/db";
+import { prisma, notDeleted, orderedTransaction } from "@/lib/db";
 import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { bookCreateSchema } from "@/lib/validation";
 import { serializeBookDetail, serializeStoryLibraryItem } from "@/lib/serialize";
@@ -50,28 +50,34 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const { name, description, groupId: requestedGroupId } = bookCreateSchema.parse(body);
 
-    let group = requestedGroupId
-      ? await prisma.group.findFirst({ where: { id: requestedGroupId, ...notDeleted } })
-      : await prisma.group.findFirst({
-          where: notDeleted,
-          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    const book = await orderedTransaction("book-display-order", async (tx) => {
+      let group = requestedGroupId
+        ? await tx.group.findFirst({ where: { id: requestedGroupId, ...notDeleted } })
+        : await tx.group.findFirst({
+            where: notDeleted,
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          });
+      if (requestedGroupId && !group) return null;
+      if (!group) {
+        group = await tx.group.create({
+          data: { name: "قصه‌های من", theme: DEFAULT_THEME_KEY, sortOrder: 0 },
         });
-    if (requestedGroupId && !group) return jsonError(NOT_FOUND, 404);
-    if (!group) {
-      group = await prisma.group.create({
-        data: { name: "قصه‌های من", theme: DEFAULT_THEME_KEY, sortOrder: 0 },
+      }
+      const max = await tx.book.aggregate({
+        where: { groupId: group.id, ...notDeleted },
+        _max: { sortOrder: true },
       });
-    }
-    const groupId = group.id;
-
-    const max = await prisma.book.aggregate({
-      where: { groupId, ...notDeleted },
-      _max: { sortOrder: true },
+      return tx.book.create({
+        data: {
+          name,
+          description,
+          groupId: group.id,
+          sortOrder: (max._max.sortOrder ?? -1) + 1,
+        },
+        include: bookDetailInclude,
+      });
     });
-    const book = await prisma.book.create({
-      data: { name, description, groupId, sortOrder: (max._max.sortOrder ?? 0) + 1 },
-      include: bookDetailInclude,
-    });
+    if (!book) return jsonError(NOT_FOUND, 404);
     return ok(serializeBookDetail(book), { status: 201 });
   } catch (err) {
     return handleError(err);

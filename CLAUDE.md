@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project status
 
 Implemeted and updated. The app is a **Next.js 16 (App Router, Webpack build) + React 19 + TypeScript** full-stack web app,
-**Prisma 7 + SQLite** (`@prisma/adapter-better-sqlite3`, `better-sqlite3`, `prisma.config.ts`) for data, media stored on the **server filesystem** and streamed through an
+**Prisma 7 + PostgreSQL 18** (`@prisma/adapter-pg`, `pg`, `prisma.config.ts`) for data, media stored on the **server filesystem** and streamed through an
 authenticated route, cookie-session auth (`jose`), **Tailwind CSS v4** (`@tailwindcss/postcss`, RTL, tokens from `design.md`),
 Serwist PWA service worker, and locally-bundled Persian fonts. See [README.md](./README.md) and [AGENTS.md](./AGENTS.md) for full stack & deployment workflows.
 
@@ -26,9 +26,9 @@ pnpm db:deploy        # apply migrations (production)
 pnpm db:seed          # seed browsable demo data
 ```
 
-There is no unit-test suite yet; verification is via `pnpm typecheck` + `pnpm build` plus manual
-end-to-end smoke testing of the API (auth, media streaming, CRUD). Runtime state (SQLite DB + all
-uploaded media) lives under `./data/` (gitignored) — back that directory up.
+Verification uses unit, PostgreSQL integration, and end-to-end tests plus `pnpm typecheck` and
+`pnpm build`. PostgreSQL stores relational state; uploaded media lives under `./data/`
+(gitignored). Back up both.
 
 ## Code layout
 

@@ -1,8 +1,9 @@
 import { defineConfig } from "@prisma/config";
+import { resolveDatabaseUrl } from "./src/lib/database-url";
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
   datasource: {
-    url: process.env.DATABASE_URL || "file:./data/app.db",
+    url: resolveDatabaseUrl(),
   },
 });

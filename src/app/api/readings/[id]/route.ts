@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma, notDeleted } from "@/lib/db";
+import { prisma, notDeleted, serializableTransaction } from "@/lib/db";
 import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { readingUpdateSchema } from "@/lib/validation";
 import { serializeReadingDetail } from "@/lib/reading-serialize";
@@ -49,7 +49,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       if (!reader) return jsonError("راوی پیدا نشد.", 404);
     }
 
-    await prisma.$transaction(async (tx) => {
+    await serializableTransaction(async (tx) => {
       await tx.reading.update({
         where: { id },
         data: {

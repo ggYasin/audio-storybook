@@ -13,7 +13,7 @@ Single-user · server-backed (server is the source of truth) · no offline/sync.
 | Concern | Choice |
 |---|---|
 | Framework | **Next.js 15** (App Router) + React 19 + TypeScript |
-| Database | **SQLite** via **Prisma** (single-user, zero external services) |
+| Database | **PostgreSQL 18** via **Prisma 7** and the `pg` driver |
 | Media | Stored on the **server filesystem**, streamed through an **authenticated** route |
 | Auth | Single username/password → signed **httpOnly cookie** (`jose`, HS256) |
 | Styling | **Tailwind CSS**, RTL logical properties, design tokens from `design.md` |
@@ -21,8 +21,8 @@ Single-user · server-backed (server is the source of truth) · no offline/sync.
 | Server state | **TanStack Query** · Validation: **Zod** · Icons: **lucide-react** |
 | Audio | `MediaRecorder` (record), Web Audio API (waveform + WAV trim), `<audio>` (playback) |
 
-Everything is self-hostable with **no external runtime dependency** — important for the target
-audience (Iran): fonts are bundled, media/DB are local, and there is no third-party API call.
+Everything is self-hostable — important for the target audience (Iran): fonts are bundled, media
+remains local, PostgreSQL is under your control, and there is no third-party API call.
 
 ## Quick start
 
@@ -35,7 +35,8 @@ cp .env.example .env
 #   Generate a session secret:
 #   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 
-# 3. Create the database + demo data
+# 3. Start PostgreSQL, create the schema, and add demo data
+docker compose up -d postgres
 pnpm db:deploy          # apply migrations
 pnpm db:seed            # optional: browsable demo (4 groups, a book, a reading)
 
@@ -49,15 +50,20 @@ Sign in with the credentials from `.env` (defaults: `parent` / `changeme` — ch
 
 | Variable | Purpose |
 |---|---|
-| `PERSISTENT_STORAGE_PATH` | Directory for durable SQLite + media storage. Defaults to `./data` locally and `/storage` in production/container startup. |
-| `DATABASE_URL` | Optional SQLite file override. If unset, derived as `file:$PERSISTENT_STORAGE_PATH/app.db`. |
+| `DB_ADRESS` | PostgreSQL hostname (Runflare uses this spelling). |
+| `DB_NAME` | PostgreSQL database name. |
+| `DB_USERNAME` / `DB_PASSWORD` | PostgreSQL credentials. |
+| `DATABASE_URL` | Optional complete PostgreSQL URL; takes precedence over component variables. |
+| `DB_PORT` / `DB_SSLMODE` / `DB_SCHEMA` | Optional connection overrides; defaults are `5432`, `disable`, and `public`. |
+| `DB_POOL_MAX` | Maximum application pool size; defaults to `10`. |
+| `PERSISTENT_STORAGE_PATH` | Directory for durable media. Defaults to `./data` locally and `/storage` in production. |
 | `MEDIA_ROOT` | Optional media directory override. If unset, derived as `$PERSISTENT_STORAGE_PATH/media`. |
 | `APP_USERNAME` | The single owner's username. |
 | `APP_PASSWORD` | Owner password (plain; hashed in memory). Use for simple setups. |
 | `APP_PASSWORD_HASH` | Alternative to `APP_PASSWORD`: a scrypt hash (`scrypt:salt:hash`). Preferred in production. |
 | `SESSION_SECRET` | **Required.** Long random string signing the session cookie. |
 
-`data/` (the SQLite DB **and** all uploaded media) is the durable state — back it up; it is
+PostgreSQL and `data/media/` are both durable state and must be backed up. Local media is
 gitignored.
 
 ## Scripts
@@ -80,11 +86,11 @@ The app is a standard Next.js server plus one writable persistent directory. On 
 ```bash
 pnpm install
 pnpm build
-pnpm db:deploy    # run when DATABASE_URL/PERSISTENT_STORAGE_PATH points at durable storage
+pnpm db:deploy    # run when PostgreSQL connection variables point at the target database
 pnpm start        # serves on $PORT (default 3000)
 ```
 
-Requirements: Node 20+, a persistent writable volume for SQLite + media, and a strong
+Requirements: Node 20+, PostgreSQL 18, a persistent writable media volume, and a strong
 `SESSION_SECRET`. Put it behind HTTPS (the session cookie is `secure` in production).
 
 ### Docker / PaaS
@@ -94,6 +100,10 @@ Build and run the provided image with a persistent volume mounted at `/storage`:
 ```bash
 docker build -t storybook-audio-app .
 docker run --rm -p 3000:3000 \
+  -e DB_ADRESS=postgres.internal \
+  -e DB_NAME=storybook \
+  -e DB_USERNAME=storybook \
+  -e DB_PASSWORD=change-this \
   -e SESSION_SECRET="$(node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))")" \
   -e APP_USERNAME=parent \
   -e APP_PASSWORD=changeme \
@@ -101,10 +111,10 @@ docker run --rm -p 3000:3000 \
   storybook-audio-app
 ```
 
-For PaaS providers, set `PERSISTENT_STORAGE_PATH` to the mounted disk path if it is not `/storage`.
-The container startup creates `$PERSISTENT_STORAGE_PATH/app.db` and
-`$PERSISTENT_STORAGE_PATH/media`, runs `prisma migrate deploy`, optionally seeds when
-`SEED_DATABASE=true`, then starts Next.js on `$PORT`.
+For PaaS providers, set `PERSISTENT_STORAGE_PATH` when the mounted media disk is not `/storage`.
+The container verifies PostgreSQL 18, performs the versioned one-time greenfield storage reset,
+runs `prisma migrate deploy`, optionally seeds when `SEED_DATABASE=true`, then starts Next.js on
+`$PORT`. The reset marker prevents later restarts from erasing new media.
 
 ## Architecture notes
 

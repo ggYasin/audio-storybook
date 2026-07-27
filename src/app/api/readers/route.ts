@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma, notDeleted } from "@/lib/db";
+import { prisma, notDeleted, orderedTransaction } from "@/lib/db";
 import { ok, requireAuth, handleError } from "@/lib/api";
 import { readerCreateSchema } from "@/lib/validation";
 import { saveMedia } from "@/lib/media";
@@ -31,12 +31,14 @@ export async function POST(req: NextRequest) {
     const file = form.get("file");
     const photoPath = file instanceof File ? await saveMedia("avatars", file) : null;
 
-    const max = await prisma.readerProfile.aggregate({
-      where: notDeleted,
-      _max: { sortOrder: true },
-    });
-    const reader = await prisma.readerProfile.create({
-      data: { name, photoPath, sortOrder: (max._max.sortOrder ?? 0) + 1 },
+    const reader = await orderedTransaction("reader-display-order", async (tx) => {
+      const max = await tx.readerProfile.aggregate({
+        where: notDeleted,
+        _max: { sortOrder: true },
+      });
+      return tx.readerProfile.create({
+        data: { name, photoPath, sortOrder: (max._max.sortOrder ?? -1) + 1 },
+      });
     });
     return ok(serializeReader(reader, 0), { status: 201 });
   } catch (err) {

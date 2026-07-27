@@ -5,10 +5,15 @@ import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-/** Public container readiness probe: migrated SQLite plus writable media storage. */
+/** Public readiness probe: PostgreSQL 18 plus writable media storage. */
 export async function GET() {
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    const database = await prisma.$queryRaw<Array<{ version_num: number }>>`
+      SELECT current_setting('server_version_num')::integer AS version_num
+    `;
+    if (Math.floor(Number(database[0]?.version_num) / 10_000) !== 18) {
+      throw new Error("PostgreSQL 18 is required.");
+    }
 
     const persistentRoot =
       process.env.PERSISTENT_STORAGE_PATH ||

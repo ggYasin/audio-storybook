@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma, notDeleted } from "@/lib/db";
+import { prisma, notDeleted, orderedTransaction } from "@/lib/db";
 import { ok, requireAuth, handleError } from "@/lib/api";
 import { groupCreateSchema } from "@/lib/validation";
 import { serializeGroup } from "@/lib/serialize";
@@ -48,13 +48,19 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const { name, theme } = groupCreateSchema.parse(body);
-    const lastGroup = await prisma.group.findFirst({
-      where: notDeleted,
-      orderBy: { sortOrder: "desc" },
-      select: { sortOrder: true },
-    });
-    const group = await prisma.group.create({
-      data: { name, theme: theme || DEFAULT_THEME_KEY, sortOrder: (lastGroup?.sortOrder ?? 0) + 1 },
+    const group = await orderedTransaction("group-display-order", async (tx) => {
+      const lastGroup = await tx.group.findFirst({
+        where: notDeleted,
+        orderBy: { sortOrder: "desc" },
+        select: { sortOrder: true },
+      });
+      return tx.group.create({
+        data: {
+          name,
+          theme: theme || DEFAULT_THEME_KEY,
+          sortOrder: (lastGroup?.sortOrder ?? -1) + 1,
+        },
+      });
     });
     return ok(serializeGroup(group, 0, 0), { status: 201 });
   } catch (err) {

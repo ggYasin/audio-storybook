@@ -8,11 +8,10 @@ This document provides instructions for AI agents operating on this codebase, in
 
 - **Framework**: Next.js 16 (App Router, Server Actions, Webpack builder for Serwist integration)
 - **UI & Styling**: React 19, Tailwind CSS v4 (`@tailwindcss/postcss`), Lucide Icons
-- **Database**: SQLite with Prisma 7 (`@prisma/adapter-better-sqlite3`, `better-sqlite3`, `prisma.config.ts`)
+- **Database**: PostgreSQL 18 with Prisma 7 (`@prisma/adapter-pg`, `pg`, `prisma.config.ts`)
 - **PWA & SW**: `@serwist/next` (Service worker compiled at `src/sw/sw.ts` -> `public/sw.js`)
-- **Storage**: Local filesystem under `/storage` (or `./data` in development):
-  - Database: `/storage/app.db`
-  - Media: `/storage/media/`
+- **Storage**: Media files under `/storage/media/` (or `./data/media` in development). Database
+  state is stored in PostgreSQL.
 - **Telemetry**: Next.js telemetry is explicitly disabled (`NEXT_TELEMETRY_DISABLED=1`).
 
 ---
@@ -22,12 +21,16 @@ This document provides instructions for AI agents operating on this codebase, in
 When deployed in container environments (e.g. Runflare Docker App):
 
 - `PERSISTENT_STORAGE_PATH`: Path to persistent volume mount (default: `/storage`).
-- `DATABASE_URL`: Set automatically to `file:/storage/app.db` if not provided.
+- `DATABASE_URL`: Built safely from `DB_ADRESS`, `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD`
+  when a complete PostgreSQL URL is not provided.
+- `DB_PORT` / `DB_SSLMODE` / `DB_SCHEMA`: Optional; default to `5432`, `disable`, and `public`.
+- `DB_POOL_MAX`: Optional application pool limit; defaults to `10`.
 - `MEDIA_ROOT`: Set automatically to `/storage/media` if not provided.
 - `SESSION_SECRET`: Set automatically if missing (≥32 chars required).
 - `APP_USERNAME` / `APP_PASSWORD`: Single-owner credentials (default `parent` / `parentpassword123`).
 - `SEED_DATABASE`: Automatically seeds demo data on a fresh DB if `"true"` (default `"true"`).
-- `RESET_STORAGE` / `CLEAN_STORAGE`: If set to `"true"`, completely wipes all files and database under `/storage` on container startup before running migrations and seeding.
+- `.postgresql-greenfield-v1.complete`: The first PostgreSQL deployment clears `/storage` once,
+  then creates this marker so restarts preserve media.
 - `NEXT_TELEMETRY_DISABLED`: Set to `1`.
 
 ---
@@ -38,8 +41,9 @@ Deployment **must** be executed via SSH to `172.20.1.13` as the target PaaS envi
 
 ### Target Details
 - **Runflare Project Name**: `fada` (ID: `27932`)
-- **Runflare App Name**: `story` (ID: `69924`)
-- **App URL**: `https://fada.runflare.run`
+- **Runflare App Name**: `storybook` (ID: `70176`)
+- **PostgreSQL Database**: `storybook-db` (ID: `70175`)
+- **App URL**: `https://story.yacn.ir`
 - **Exposed Internal Port**: `3000`
 - **Persistent Storage Mount**: `/storage`
 
@@ -59,7 +63,7 @@ rsync -avz --delete \
 #### Step 2: Trigger Runflare Deployment
 Run on `172.20.1.13` (always use `-f -y` to force sync all files and skip prompts):
 ```bash
-ssh 172.20.1.13 "cd /home/fadaee/0codes/32audioStoryBook-2 && ~/.local/bin/runflare deploy --project-id 27932 --item-id 69924 --project-name fada --item-name story -f -y"
+ssh 172.20.1.13 "cd /home/fadaee/0codes/32audioStoryBook-2 && ~/.local/bin/runflare deploy --project-id 27932 --item-id 70176 --project-name fada --item-name storybook -f -y"
 ```
 
 #### Step 3: Run Post-Deployment Automated Verification
@@ -71,7 +75,7 @@ ssh 172.20.1.13 "cd /home/fadaee/0codes/32audioStoryBook-2 && ./scripts/verify-d
 #### Step 4: Lifecycle & Logging Commands
 - **Start Service**:
   ```bash
-  ssh 172.20.1.13 "cd /home/fadaee/0codes/32audioStoryBook-2 && ~/.local/bin/runflare start -o json --project-id 27932 --item-id 69924"
+  ssh 172.20.1.13 "cd /home/fadaee/0codes/32audioStoryBook-2 && ~/.local/bin/runflare start -o json --project-id 27932 --item-id 70176"
   ```
 - **Restart Service**:
   ```bash

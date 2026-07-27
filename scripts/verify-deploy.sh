@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-TARGET_URL="${1:-https://fada.runflare.run}"
-RESOLVE_IP="${2:-178.239.147.55}"
-DOMAIN="fada.runflare.run"
+TARGET_URL="${1:-https://story.yacn.ir}"
+RESOLVE_IP="${2:-}"
+DOMAIN="${TARGET_URL#http://}"
+DOMAIN="${DOMAIN#https://}"
+DOMAIN="${DOMAIN%%/*}"
 COOKIE_FILE="/tmp/verify_cookie_$(date +%s).txt"
+CURL_RESOLVE=()
 
-echo "=== Verifying Deployment: ${TARGET_URL} (Resolving ${DOMAIN} to ${RESOLVE_IP}) ==="
+if [ -n "$RESOLVE_IP" ]; then
+  CURL_RESOLVE=(--resolve "${DOMAIN}:443:${RESOLVE_IP}")
+fi
+
+echo "=== Verifying Deployment: ${TARGET_URL} ==="
 
 # Health check with retry loop
 MAX_RETRIES=15
@@ -15,7 +22,7 @@ SUCCESS=0
 
 for i in $(seq 1 $MAX_RETRIES); do
   echo "Attempt $i/$MAX_RETRIES: Checking GET /api/health..."
-  HTTP_CODE=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" "${TARGET_URL}/api/health" -o /dev/null -w "%{http_code}" || echo "000")
+  HTTP_CODE=$(curl -sk "${CURL_RESOLVE[@]}" "${TARGET_URL}/api/health" -o /dev/null -w "%{http_code}" || echo "000")
   if [ "$HTTP_CODE" = "200" ]; then
     echo "✅ Health check passed (HTTP 200)"
     SUCCESS=1
@@ -33,7 +40,7 @@ fi
 # PWA metadata and icons must remain public before login or browsers downgrade installation
 # to a plain home-screen shortcut.
 echo "Testing installable PWA metadata..."
-MANIFEST_BODY=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" "${TARGET_URL}/manifest.webmanifest")
+MANIFEST_BODY=$(curl -sk "${CURL_RESOLVE[@]}" "${TARGET_URL}/manifest.webmanifest")
 python3 -c '
 import json
 import sys
@@ -44,9 +51,9 @@ assert manifest.get("display") == "standalone"
 assert any(icon.get("src") == "/icons/icon-192.png" for icon in icons)
 assert any(icon.get("src") == "/icons/icon-maskable-512.png" for icon in icons)
 ' <<< "$MANIFEST_BODY"
-ICON_CODE=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" \
+ICON_CODE=$(curl -sk "${CURL_RESOLVE[@]}" \
   "${TARGET_URL}/icons/icon-192.png" -o /dev/null -w "%{http_code}")
-SW_CODE=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" \
+SW_CODE=$(curl -sk "${CURL_RESOLVE[@]}" \
   "${TARGET_URL}/sw.js" -o /dev/null -w "%{http_code}")
 if [ "$ICON_CODE" != "200" ] || [ "$SW_CODE" != "200" ]; then
   echo "❌ PWA assets unavailable (icon HTTP $ICON_CODE, service worker HTTP $SW_CODE)"
@@ -56,7 +63,7 @@ echo "✅ Manifest, icon, and service worker are public"
 
 # Login test
 echo "Testing POST /api/auth/login..."
-LOGIN_RES=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -c "$COOKIE_FILE" -X POST "${TARGET_URL}/api/auth/login" \
+LOGIN_RES=$(curl -sk "${CURL_RESOLVE[@]}" -c "$COOKIE_FILE" -X POST "${TARGET_URL}/api/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"username":"parent","password":"parentpassword123"}' \
   -w "\n%{http_code}")
@@ -73,17 +80,17 @@ fi
 
 # Groups test
 echo "Testing GET /api/groups..."
-GROUPS_BODY=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -b "$COOKIE_FILE" "${TARGET_URL}/api/groups")
+GROUPS_BODY=$(curl -sk "${CURL_RESOLVE[@]}" -b "$COOKIE_FILE" "${TARGET_URL}/api/groups")
 echo "Groups response: $GROUPS_BODY"
 
 # Readers test
 echo "Testing GET /api/readers..."
-READERS_BODY=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -b "$COOKIE_FILE" "${TARGET_URL}/api/readers")
+READERS_BODY=$(curl -sk "${CURL_RESOLVE[@]}" -b "$COOKIE_FILE" "${TARGET_URL}/api/readers")
 echo "Readers response: $READERS_BODY"
 
 # Playback progress touches the newest database table, so this also verifies migrations ran.
 echo "Testing GET /api/progress..."
-PROGRESS_RES=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" -b "$COOKIE_FILE" "${TARGET_URL}/api/progress" \
+PROGRESS_RES=$(curl -sk "${CURL_RESOLVE[@]}" -b "$COOKIE_FILE" "${TARGET_URL}/api/progress" \
   -w "\n%{http_code}")
 PROGRESS_BODY=$(echo "$PROGRESS_RES" | head -n 1)
 PROGRESS_CODE=$(echo "$PROGRESS_RES" | tail -n 1)

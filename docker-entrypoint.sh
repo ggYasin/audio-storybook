@@ -12,16 +12,26 @@ export PERSISTENT_STORAGE_DIR="$STORAGE_PATH"
 
 echo "Using persistent storage directory: $PERSISTENT_STORAGE_PATH"
 
-if [ "${RESET_STORAGE:-false}" = "true" ] || [ "${CLEAN_STORAGE:-false}" = "true" ]; then
-  echo "RESET_STORAGE requested. Completely clearing persistent storage at: $PERSISTENT_STORAGE_PATH"
-  rm -rf "$PERSISTENT_STORAGE_PATH"/* 2>/dev/null || true
-fi
-
 mkdir -p "$PERSISTENT_STORAGE_PATH"
 
-if [ -z "$DATABASE_URL" ]; then
-  export DATABASE_URL="file:$PERSISTENT_STORAGE_PATH/app.db"
-  echo "DATABASE_URL automatically set to: $DATABASE_URL"
+# Resolve and validate PostgreSQL before the intentionally destructive first-deploy reset.
+export DATABASE_URL="$(node ./scripts/resolve-database-url.mjs)"
+node ./scripts/postgres-preflight.mjs
+
+BOOTSTRAP_MARKER="$PERSISTENT_STORAGE_PATH/.postgresql-greenfield-v1.complete"
+if [ ! -f "$BOOTSTRAP_MARKER" ]; then
+  case "$PERSISTENT_STORAGE_PATH" in
+    ""|"/")
+      echo "Refusing to reset an unsafe persistent storage path."
+      exit 1
+      ;;
+  esac
+  echo "First PostgreSQL deployment: clearing persistent application storage once."
+  find "$PERSISTENT_STORAGE_PATH" -mindepth 1 -maxdepth 1 -exec rm -rf -- '{}' ';'
+  touch "$BOOTSTRAP_MARKER"
+  echo "One-time storage reset completed."
+else
+  echo "PostgreSQL storage bootstrap marker found; preserving existing media."
 fi
 
 if [ -z "$MEDIA_ROOT" ]; then
@@ -46,7 +56,7 @@ if [ -z "$APP_PASSWORD" ] && [ -z "$APP_PASSWORD_HASH" ]; then
 fi
 
 echo "Container startup: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-echo "Running Prisma migrations..."
+echo "Running PostgreSQL migrations..."
 export CI=true
 export PRISMA_HIDE_UPDATE_MESSAGE=1
 export PRISMA_DISABLE_WARNINGS=1

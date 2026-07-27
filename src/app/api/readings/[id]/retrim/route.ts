@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma, notDeleted } from "@/lib/db";
+import { prisma, notDeleted, serializableTransaction } from "@/lib/db";
 import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { saveMedia, deleteMedia } from "@/lib/media";
 import { serializeReadingDetail } from "@/lib/reading-serialize";
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const newAudioPath = await saveMedia("audio", audio);
     const oldAudioPath = reading.audioPath;
 
-    await prisma.$transaction(async (tx) => {
+    await serializableTransaction(async (tx) => {
       await tx.reading.update({
         where: { id },
         data: { audioPath: newAudioPath, durationSec: parsed.durationSec },

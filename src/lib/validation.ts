@@ -17,7 +17,7 @@ export const groupCreateSchema = z.object({
 export const groupUpdateSchema = z.object({
   name: nonEmpty.optional(),
   theme: z.string().min(1).max(40).optional(),
-  sortOrder: z.number().int().optional(),
+  sortOrder: z.number().int().min(0).optional(),
 });
 export const groupReorderSchema = z.object({
   order: z.array(z.string()).min(1),
@@ -33,7 +33,7 @@ export const bookCreateSchema = z.object({
 export const bookUpdateSchema = z.object({
   name: nonEmpty.optional(),
   description: optionalText.optional(),
-  sortOrder: z.number().int().optional(),
+  sortOrder: z.number().int().min(0).optional(),
 });
 export const pageReorderSchema = z.object({
   // Ordered list of page ids reflecting the new right-to-left reading order (index 0 = page ۱).
@@ -45,7 +45,7 @@ export const readerCreateSchema = z.object({
 });
 export const readerUpdateSchema = z.object({
   name: nonEmpty.optional(),
-  sortOrder: z.number().int().optional(),
+  sortOrder: z.number().int().min(0).optional(),
 });
 
 const syncPointSchema = z.object({

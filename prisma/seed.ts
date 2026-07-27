@@ -1,8 +1,9 @@
-import { PrismaClient } from "@prisma/client";
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { resolveDatabasePoolOptions, resolveDatabaseUrl } from "../src/lib/database-url";
 
 const persistentDir =
   process.env.PERSISTENT_STORAGE_PATH ||
@@ -10,9 +11,10 @@ const persistentDir =
   process.env.PERSISTENT_STORAGE_DIR ||
   (process.env.NODE_ENV === "production" ? "/storage" : "");
 
-const dbPath = persistentDir ? path.resolve(persistentDir, "app.db") : path.resolve(process.cwd(), "data/app.db");
-await fs.mkdir(path.dirname(dbPath), { recursive: true });
-const adapter = new PrismaBetterSqlite3({ url: dbPath });
+const adapter = new PrismaPg({
+  connectionString: resolveDatabaseUrl(),
+  ...resolveDatabasePoolOptions(),
+});
 const prisma = new PrismaClient({ adapter });
 
 const defaultMediaRoot = persistentDir
@@ -102,47 +104,12 @@ function narrativeToneWav(durationSec: number, frequencies: number[]): Buffer {
 async function main() {
   console.log("Seeding demo data…");
 
-  const [groupsCount, booksCount, readersCount, readingsCount] = await Promise.all([
-    prisma.group.count(),
-    prisma.book.count(),
-    prisma.readerProfile.count(),
-    prisma.reading.count(),
-  ]);
-  if (groupsCount > 0 && booksCount > 0) {
-    console.log("Database already contains groups and books; demo seed skipped without changing existing data.");
-    return;
-  }
-
-  // 1. Groups
   const groupsData = [
     { name: "قصه‌های شب", theme: "night" },
     { name: "افسانه‌های کهن", theme: "fables" },
     { name: "قصه‌های حیوانات", theme: "animals" },
     { name: "ماجراجویی", theme: "adventure" },
   ];
-  const groups = [];
-  for (let i = 0; i < groupsData.length; i++) {
-    groups.push(await prisma.group.create({ data: { ...groupsData[i], sortOrder: i } }));
-  }
-
-  // 2. Readers
-  const momPhoto = await writeMedia("avatars", "mom.svg", avatarSvg("👩", "#E8836F"));
-  const dadPhoto = await writeMedia("avatars", "dad.svg", avatarSvg("👨", "#7CB2D6"));
-  const mom = await prisma.readerProfile.create({ data: { name: "مامان", photoPath: momPhoto, sortOrder: 0 } });
-  const dad = await prisma.readerProfile.create({ data: { name: "بابا", photoPath: dadPhoto, sortOrder: 1 } });
-
-  // 3. Book 1: «کدو قلقله‌زن» (Classic Persian Children Fable)
-  const coverKadoo = await writeMedia("covers", "kadoo.svg", coverSvg("کدو قلقله‌زن", "افسانهٔ کهن ایرانی", "#EF9A45", "#F6B36A", "🎃"));
-  const kadooBook = await prisma.book.create({
-    data: {
-      name: "کدو قلقله‌زن",
-      description: "داستان پیرزن باهوشی که با یک کدوی بزرگ از دست حیوانات جنگل می‌گریزد.",
-      coverPath: coverKadoo,
-      groupId: groups[1].id,
-      sortOrder: 0,
-    },
-  });
-
   const kadooPages = [
     { title: "سفر پیرزن", text: "یکی بود یکی نبود. پیرزنی قصد رفتن به خانه دخترش را داشت...", emoji: "👵", bg: "#FCF6EC", accent: "#EF9A45" },
     { title: "دیدار با گرگ", text: "در راه گرگی سر رسید و گفت: می‌خورمت! پیرزن گفت: بذار چاق بشم...", emoji: "🐺", bg: "#F5F2EB", accent: "#8A7C67" },
@@ -151,74 +118,132 @@ async function main() {
     { title: "کدوی قلقله‌زن", text: "پیرزن رفت داخل یک کدوی بزرگ: قلم‌قلم قلقله‌زن، ندیدی یک پیرزن؟", emoji: "🎃", bg: "#FCF6EC", accent: "#EF9A45" },
     { title: "بازگشت به خانه", text: "کدو غلت خورد و غلت خورد تا پیرزن به سلامتی به خانه رسید!", emoji: "🏡", bg: "#F5F2EB", accent: "#7CB2D6" },
   ];
-
-  for (let i = 0; i < kadooPages.length; i++) {
-    const p = kadooPages[i];
-    const rel = await writeMedia("pages", `kadoo-${i + 1}.svg`, pageSvg(p.title, p.text, i + 1, kadooPages.length, p.bg, p.accent, p.emoji));
-    await prisma.page.create({ data: { bookId: kadooBook.id, imagePath: rel, index: i } });
-  }
-
-  // Reading for «کدو قلقله‌زن»
-  const kadooSecPerPage = 4;
-  const kadooTotalSec = kadooPages.length * kadooSecPerPage;
-  const kadooAudio = await writeMedia("audio", "kadoo-mom.wav", narrativeToneWav(kadooTotalSec, [261.63, 293.66, 329.63, 349.23, 392.0, 440.0]));
-  const kadooReading = await prisma.reading.create({
-    data: {
-      bookId: kadooBook.id,
-      readerId: mom.id,
-      audioPath: kadooAudio,
-      durationSec: kadooTotalSec,
-    },
-  });
-  for (let i = 0; i < kadooPages.length; i++) {
-    await prisma.syncPoint.create({
-      data: { readingId: kadooReading.id, pageIndex: i, timeSec: i * kadooSecPerPage },
-    });
-  }
-
-  // 4. Book 2: «خرگوش کوچولو» (Bedtime Story)
-  const coverBunny = await writeMedia("covers", "bunny.svg", coverSvg("خرگوش کوچولو", "قصهٔ شب کودکان", "#7CB2D6", "#5A5896", "🐰"));
-  const bunnyBook = await prisma.book.create({
-    data: {
-      name: "خرگوش کوچولو",
-      description: "قصهٔ یک خرگوش کوچک که شب‌هنگام ماه را دنبال می‌کند.",
-      coverPath: coverBunny,
-      groupId: groups[0].id,
-      sortOrder: 0,
-    },
-  });
-
   const bunnyPages = [
     { title: "شب در جنگل", text: "ماه در آسمان می‌درخشید و خرگوش کوچولو آماده خواب بود...", emoji: "🌙", bg: "#2B2740", accent: "#7CB2D6" },
     { title: "راهتاب شبانه", text: "او به سوی ستاره‌ها نگاه کرد و آرزویی کرد.", emoji: "⭐", bg: "#2B2740", accent: "#EF9A45" },
     { title: "خواب شیرین", text: "خرگوش کوچولو چشم‌هایش را بست و به خوابی خوش رفت.", emoji: "💤", bg: "#2B2740", accent: "#C9A2CE" },
   ];
 
-  for (let i = 0; i < bunnyPages.length; i++) {
-    const p = bunnyPages[i];
-    const rel = await writeMedia("pages", `bunny-${i + 1}.svg`, pageSvg(p.title, p.text, i + 1, bunnyPages.length, p.bg, p.accent, p.emoji));
-    await prisma.page.create({ data: { bookId: bunnyBook.id, imagePath: rel, index: i } });
+  // Demo media is deterministic and is restored even if the database was already seeded.
+  const [
+    momPhoto,
+    dadPhoto,
+    coverKadoo,
+    coverBunny,
+    kadooAudio,
+    bunnyAudio,
+    ...pagePaths
+  ] = await Promise.all([
+    writeMedia("avatars", "mom.svg", avatarSvg("👩", "#E8836F")),
+    writeMedia("avatars", "dad.svg", avatarSvg("👨", "#7CB2D6")),
+    writeMedia("covers", "kadoo.svg", coverSvg("کدو قلقله‌زن", "افسانهٔ کهن ایرانی", "#EF9A45", "#F6B36A", "🎃")),
+    writeMedia("covers", "bunny.svg", coverSvg("خرگوش کوچولو", "قصهٔ شب کودکان", "#7CB2D6", "#5A5896", "🐰")),
+    writeMedia("audio", "kadoo-mom.wav", narrativeToneWav(24, [261.63, 293.66, 329.63, 349.23, 392.0, 440.0])),
+    writeMedia("audio", "bunny-dad.wav", narrativeToneWav(9, [220.0, 246.94, 261.63, 293.66])),
+    ...kadooPages.map((page, index) =>
+      writeMedia(
+        "pages",
+        `kadoo-${index + 1}.svg`,
+        pageSvg(page.title, page.text, index + 1, kadooPages.length, page.bg, page.accent, page.emoji),
+      ),
+    ),
+    ...bunnyPages.map((page, index) =>
+      writeMedia(
+        "pages",
+        `bunny-${index + 1}.svg`,
+        pageSvg(page.title, page.text, index + 1, bunnyPages.length, page.bg, page.accent, page.emoji),
+      ),
+    ),
+  ]);
+  const kadooPagePaths = pagePaths.slice(0, kadooPages.length);
+  const bunnyPagePaths = pagePaths.slice(kadooPages.length);
+
+  const [groupsCount, booksCount, readersCount, readingsCount] = await Promise.all([
+    prisma.group.count(),
+    prisma.book.count(),
+    prisma.readerProfile.count(),
+    prisma.reading.count(),
+  ]);
+  if (groupsCount + booksCount + readersCount + readingsCount > 0) {
+    console.log("Database already contains application records; demo database seed skipped.");
+    return;
   }
 
-  // Reading for «خرگوش کوچولو»
-  const bunnySecPerPage = 3;
-  const bunnyTotalSec = bunnyPages.length * bunnySecPerPage;
-  const bunnyAudio = await writeMedia("audio", "bunny-dad.wav", narrativeToneWav(bunnyTotalSec, [220.0, 246.94, 261.63, 293.66]));
-  const bunnyReading = await prisma.reading.create({
-    data: {
-      bookId: bunnyBook.id,
-      readerId: dad.id,
-      audioPath: bunnyAudio,
-      durationSec: bunnyTotalSec,
+  await prisma.$transaction(
+    async (tx) => {
+      const groups = [];
+      for (let index = 0; index < groupsData.length; index += 1) {
+        groups.push(await tx.group.create({ data: { ...groupsData[index], sortOrder: index } }));
+      }
+
+      const mom = await tx.readerProfile.create({
+        data: { name: "مامان", photoPath: momPhoto, sortOrder: 0 },
+      });
+      const dad = await tx.readerProfile.create({
+        data: { name: "بابا", photoPath: dadPhoto, sortOrder: 1 },
+      });
+
+      const kadooBook = await tx.book.create({
+        data: {
+          name: "کدو قلقله‌زن",
+          description: "داستان پیرزن باهوشی که با یک کدوی بزرگ از دست حیوانات جنگل می‌گریزد.",
+          coverPath: coverKadoo,
+          groupId: groups[1].id,
+          sortOrder: 0,
+          pages: {
+            create: kadooPagePaths.map((imagePath, index) => ({ imagePath, index })),
+          },
+        },
+      });
+      await tx.reading.create({
+        data: {
+          bookId: kadooBook.id,
+          readerId: mom.id,
+          audioPath: kadooAudio,
+          durationSec: 24,
+          syncPoints: {
+            create: kadooPages.map((_page, pageIndex) => ({
+              pageIndex,
+              timeSec: pageIndex * 4,
+            })),
+          },
+        },
+      });
+
+      const bunnyBook = await tx.book.create({
+        data: {
+          name: "خرگوش کوچولو",
+          description: "قصهٔ یک خرگوش کوچک که شب‌هنگام ماه را دنبال می‌کند.",
+          coverPath: coverBunny,
+          groupId: groups[0].id,
+          sortOrder: 0,
+          pages: {
+            create: bunnyPagePaths.map((imagePath, index) => ({ imagePath, index })),
+          },
+        },
+      });
+      await tx.reading.create({
+        data: {
+          bookId: bunnyBook.id,
+          readerId: dad.id,
+          audioPath: bunnyAudio,
+          durationSec: 9,
+          syncPoints: {
+            create: bunnyPages.map((_page, pageIndex) => ({
+              pageIndex,
+              timeSec: pageIndex * 3,
+            })),
+          },
+        },
+      });
     },
-  });
-  for (let i = 0; i < bunnyPages.length; i++) {
-    await prisma.syncPoint.create({
-      data: { readingId: bunnyReading.id, pageIndex: i, timeSec: i * bunnySecPerPage },
-    });
-  }
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      timeout: 10_000,
+    },
+  );
 
-  console.log(`Seeded ${groups.length} groups, 2 readers, 2 books (9 pages total), 2 audio readings.`);
+  console.log("Seeded 4 groups, 2 readers, 2 books (9 pages total), 2 audio readings.");
 }
 
 main()

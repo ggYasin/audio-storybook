@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
-import { prisma, notDeleted } from "@/lib/db";
+import { prisma, notDeleted, orderedTransaction } from "@/lib/db";
 import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
-import { saveMedia } from "@/lib/media";
+import { deleteMedia, saveMedia } from "@/lib/media";
 import { pageReorderSchema } from "@/lib/validation";
 import { serializeBookDetail } from "@/lib/serialize";
 import { remapBookSyncPoints } from "@/lib/pageedit";
@@ -27,13 +27,28 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const files = form.getAll("files").filter((f): f is File => f instanceof File);
     if (files.length === 0) return jsonError("تصویری ارسال نشد.", 400);
 
-    const max = await prisma.page.aggregate({ where: { bookId: id }, _max: { index: true } });
-    let nextIndex = (max._max.index ?? -1) + 1;
-
-    for (const file of files) {
-      const imagePath = await saveMedia("pages", file);
-      await prisma.page.create({ data: { bookId: id, imagePath, index: nextIndex } });
-      nextIndex += 1;
+    const imagePaths: string[] = [];
+    try {
+      for (const file of files) {
+        imagePaths.push(await saveMedia("pages", file));
+      }
+      await orderedTransaction(`book-pages:${id}`, async (tx) => {
+        const max = await tx.page.aggregate({
+          where: { bookId: id },
+          _max: { index: true },
+        });
+        const nextIndex = (max._max.index ?? -1) + 1;
+        await tx.page.createMany({
+          data: imagePaths.map((imagePath, offset) => ({
+            bookId: id,
+            imagePath,
+            index: nextIndex + offset,
+          })),
+        });
+      });
+    } catch (error) {
+      await Promise.all(imagePaths.map((imagePath) => deleteMedia(imagePath)));
+      throw error;
     }
 
     const updated = await prisma.book.findFirst({ where: { id }, include: bookDetailInclude });
@@ -64,7 +79,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       if (oldIndex !== undefined) oldToNew.set(oldIndex, newIndex);
     });
 
-    await prisma.$transaction(async (tx) => {
+    await orderedTransaction(`book-pages:${id}`, async (tx) => {
       // Two-phase to avoid unique([bookId,index]) collisions: park at negative indices, then set.
       for (const [i, pageId] of order.entries()) {
         await tx.page.updateMany({ where: { id: pageId, bookId: id }, data: { index: -(i + 1) } });

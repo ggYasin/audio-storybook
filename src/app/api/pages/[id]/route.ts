@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma } from "@/lib/db";
+import { orderedTransaction, prisma } from "@/lib/db";
 import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { deleteMedia } from "@/lib/media";
 import { remapBookSyncPoints } from "@/lib/pageedit";
@@ -18,7 +18,7 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
     const bookId = page.bookId;
     const deletedIndex = page.index;
 
-    await prisma.$transaction(async (tx) => {
+    await orderedTransaction(`book-pages:${bookId}`, async (tx) => {
       await tx.page.delete({ where: { id } });
 
       // Re-compact indices so pages stay 0..n-1 with no gaps.
