@@ -22,13 +22,20 @@ SUCCESS=0
 
 for i in $(seq 1 $MAX_RETRIES); do
   echo "Attempt $i/$MAX_RETRIES: Checking GET /api/health..."
-  HTTP_CODE=$(curl -sk "${CURL_RESOLVE[@]}" "${TARGET_URL}/api/health" -o /dev/null -w "%{http_code}" || echo "000")
-  if [ "$HTTP_CODE" = "200" ]; then
-    echo "✅ Health check passed (HTTP 200)"
+  HEALTH_RES=$(curl -sk "${CURL_RESOLVE[@]}" "${TARGET_URL}/api/health" -w "\n%{http_code}" || true)
+  HEALTH_BODY=$(printf '%s\n' "$HEALTH_RES" | sed '$d')
+  HTTP_CODE=$(printf '%s\n' "$HEALTH_RES" | tail -n 1)
+  if [ "$HTTP_CODE" = "200" ] && printf '%s' "$HEALTH_BODY" | python3 -c '
+import json
+import sys
+
+assert json.load(sys.stdin).get("status") == "آماده"
+'; then
+    echo "✅ Health check passed (application JSON received)"
     SUCCESS=1
     break
   fi
-  echo "Waiting ${RETRY_DELAY}s (HTTP $HTTP_CODE)..."
+  echo "Waiting ${RETRY_DELAY}s (HTTP $HTTP_CODE; application health JSON not received)..."
   sleep $RETRY_DELAY
 done
 
