@@ -34,12 +34,16 @@ fi
 # to a plain home-screen shortcut.
 echo "Testing installable PWA metadata..."
 MANIFEST_BODY=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" "${TARGET_URL}/manifest.webmanifest")
-node -e '
-const manifest = JSON.parse(process.argv[1]);
-if (manifest.display !== "standalone") process.exit(1);
-if (!manifest.icons?.some((icon) => icon.src === "/icons/icon-192.png")) process.exit(1);
-if (!manifest.icons?.some((icon) => icon.src === "/icons/icon-maskable-512.png")) process.exit(1);
-' "$MANIFEST_BODY"
+python3 -c '
+import json
+import sys
+
+manifest = json.load(sys.stdin)
+icons = manifest.get("icons", [])
+assert manifest.get("display") == "standalone"
+assert any(icon.get("src") == "/icons/icon-192.png" for icon in icons)
+assert any(icon.get("src") == "/icons/icon-maskable-512.png" for icon in icons)
+' <<< "$MANIFEST_BODY"
 ICON_CODE=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" \
   "${TARGET_URL}/icons/icon-192.png" -o /dev/null -w "%{http_code}")
 SW_CODE=$(curl -sk --resolve "${DOMAIN}:443:${RESOLVE_IP}" \
