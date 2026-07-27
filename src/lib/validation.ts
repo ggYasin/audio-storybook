@@ -10,6 +10,20 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+export const passwordChangeSchema = z
+  .object({
+    currentPassword: z.string().min(1, "رمز عبور فعلی را وارد کنید.").max(200),
+    newPassword: z
+      .string()
+      .min(12, "رمز عبور جدید باید دست‌کم ۱۲ نویسه باشد.")
+      .max(200, "رمز عبور جدید بیش از حد طولانی است."),
+    confirmPassword: z.string().min(1, "تکرار رمز عبور را وارد کنید.").max(200),
+  })
+  .refine((value) => value.newPassword === value.confirmPassword, {
+    message: "رمز عبور جدید و تکرار آن یکسان نیستند.",
+    path: ["confirmPassword"],
+  });
+
 export const groupCreateSchema = z.object({
   name: nonEmpty,
   theme: z.string().min(1).max(40).optional(),

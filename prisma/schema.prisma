@@ -11,6 +11,15 @@ datasource db {
   provider = "postgresql"
 }
 
+// The single owner account's mutable credential. The initial password remains configured through
+// the environment; once changed in Settings, only this scrypt hash is used.
+model AccountCredential {
+  id           String   @id @default("owner")
+  passwordHash String
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+}
+
 // A named collection of books (گروه). Themed with a pastel "world" gradient.
 model Group {
   id        String    @id @default(cuid())

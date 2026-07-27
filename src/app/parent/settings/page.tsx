@@ -1,17 +1,24 @@
 "use client";
 
-import { useState } from "react";
-import { LogOut, User } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { KeyRound, LogOut, User } from "lucide-react";
 import { Screen, Content, Header, BackButton } from "@/components/ui";
 import { ConfirmDialog } from "@/components/overlays";
 import { apiJson } from "@/lib/client";
 import { clearPrivateOfflineData } from "@/lib/offlineStore";
 import { t } from "@/lib/strings";
+import { Banner, TextField } from "@/components/forms";
 
 /** B8 · Settings. Account/sign-out rows; app version pinned at the bottom. */
 export default function SettingsPage() {
   const [confirm, setConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState(false);
 
   const signOut = async () => {
     setLoading(true);
@@ -26,18 +33,60 @@ export default function SettingsPage() {
     }
   };
 
+  const submitPassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess(false);
+    setLoading(true);
+    try {
+      await apiJson("/api/auth/password", "PATCH", {
+        currentPassword,
+        newPassword,
+        confirmPassword,
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordSuccess(true);
+      setShowPasswordForm(false);
+    } catch (error) {
+      setPasswordError(error instanceof Error ? error.message : "تغییر رمز عبور انجام نشد.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <Screen mode="parent" className="max-w-none!">
       <Header title={t.settings} back={<BackButton href="/parent" />} bordered />
       <Content className="mx-auto flex w-full max-w-[880px] flex-col pb-10">
-        <p className="mb-4 mt-2 text-[14px] leading-7 text-muted-2">تنظیمات سادهٔ حساب والدین.</p>
+        <p className="mb-4 mt-2 text-[14px] leading-7 text-muted-2">تنظیمات حساب والدین و دسترسی امن به کتابخانه.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex min-h-24 items-center gap-3 rounded-[22px] bg-surface p-4 shadow-soft">
             <span className="grid h-10 w-10 place-items-center rounded-full bg-fill-2 text-muted-2">
               <User className="h-5 w-5" />
             </span>
-            <span className="flex-1 text-[16px] font-bold text-ink">{t.account}</span>
+            <span className="flex-1">
+              <span className="block text-[16px] font-bold text-ink">{t.account}</span>
+              <span className="mt-1 block text-[13px] text-muted-2">حساب والدین</span>
+            </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowPasswordForm((visible) => !visible);
+              setPasswordError("");
+              setPasswordSuccess(false);
+            }}
+            aria-expanded={showPasswordForm}
+            className="flex min-h-24 items-center gap-3 rounded-[22px] bg-surface p-4 text-right shadow-soft transition hover:-translate-y-0.5 active:scale-[0.99]"
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-fill-2 text-tag-text">
+              <KeyRound className="h-5 w-5" />
+            </span>
+            <span className="flex-1 text-[16px] font-bold text-ink">{t.changePassword}</span>
+          </button>
 
           <button
             type="button"
@@ -50,6 +99,52 @@ export default function SettingsPage() {
             <span className="flex-1 text-[16px] font-bold text-danger-text">{t.signOut}</span>
           </button>
         </div>
+
+        {passwordSuccess && <Banner tone="info" className="mt-4">{t.passwordChanged}</Banner>}
+
+        {showPasswordForm && (
+          <form onSubmit={submitPassword} className="mt-4 grid gap-4 rounded-[22px] bg-surface p-5 shadow-soft sm:max-w-xl">
+            <div>
+              <h2 className="text-[18px] font-bold text-ink">{t.changePassword}</h2>
+              <p className="mt-1 text-[13px] leading-6 text-muted-2">{t.passwordHint}</p>
+            </div>
+            <TextField
+              label={t.currentPassword}
+              type="password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <TextField
+              label={t.newPassword}
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              autoComplete="new-password"
+              minLength={12}
+              required
+            />
+            <TextField
+              label={t.confirmNewPassword}
+              type="password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              autoComplete="new-password"
+              minLength={12}
+              required
+            />
+            {passwordError && <Banner>{passwordError}</Banner>}
+            <div className="flex flex-wrap gap-3">
+              <button type="submit" disabled={loading} className="hcta min-h-[48px] rounded-pill px-5 text-[15px] font-bold disabled:opacity-60">
+                {loading ? "در حال ذخیره…" : t.changePassword}
+              </button>
+              <button type="button" onClick={() => setShowPasswordForm(false)} className="min-h-[48px] rounded-pill px-5 text-[15px] font-bold text-muted-2">
+                انصراف
+              </button>
+            </div>
+          </form>
+        )}
       </Content>
 
 

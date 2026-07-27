@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { orderedTransaction, prisma } from "../../src/lib/db";
+import { hashPassword, verifyPasswordHash } from "../../src/lib/auth";
 
 after(async () => {
   await prisma.$disconnect();
@@ -20,7 +21,7 @@ describe("PostgreSQL 18 integration", () => {
     `;
     assert.deepEqual(
       migrations.map((migration) => migration.migration_name),
-      ["20260727090000_postgresql_init"],
+      ["20260727090000_postgresql_init", "20260727093000_add_account_credential"],
     );
   });
 
@@ -56,6 +57,19 @@ describe("PostgreSQL 18 integration", () => {
         data: { name: "invalid-order", sortOrder: -1 },
       }),
     );
+  });
+
+  it("persists the single-owner password hash without storing a plaintext password", async () => {
+    const password = "a-long-new-owner-password";
+    await prisma.accountCredential.upsert({
+      where: { id: "owner" },
+      create: { id: "owner", passwordHash: hashPassword(password) },
+      update: { passwordHash: hashPassword(password) },
+    });
+    const credential = await prisma.accountCredential.findUniqueOrThrow({ where: { id: "owner" } });
+    assert.notEqual(credential.passwordHash, password);
+    assert.equal(verifyPasswordHash(password, credential.passwordHash), true);
+    await prisma.accountCredential.delete({ where: { id: "owner" } });
   });
 
   it("serializes concurrent display-order allocation", async () => {

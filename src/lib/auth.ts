@@ -1,6 +1,7 @@
 import { scryptSync, randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { prisma } from "./db";
 
 /**
  * Single-owner auth (requirements.md §2). One username/password authenticates the whole app.
@@ -31,7 +32,7 @@ export function hashPassword(password: string): string {
   return `scrypt:${salt.toString("hex")}:${derived.toString("hex")}`;
 }
 
-function verifyAgainstHash(password: string, stored: string): boolean {
+export function verifyPasswordHash(password: string, stored: string): boolean {
   const [scheme, saltHex, hashHex] = stored.split(":");
   if (scheme !== "scrypt" || !saltHex || !hashHex) return false;
   const salt = Buffer.from(saltHex, "hex");
@@ -40,16 +41,13 @@ function verifyAgainstHash(password: string, stored: string): boolean {
   return derived.length === expected.length && timingSafeEqual(derived, expected);
 }
 
-/**
- * Verify credentials against env config. Accepts either APP_PASSWORD_HASH (preferred, scrypt)
- * or APP_PASSWORD (plaintext, hashed on the fly for convenience in simple deployments).
- */
-export function verifyCredentials(username: string, password: string): boolean {
+/** Verify a password against the configured environment credential. */
+export function verifyEnvironmentPassword(username: string, password: string): boolean {
   const expectedUser = process.env.APP_USERNAME || "parent";
   if (username !== expectedUser) return false;
 
   const hash = process.env.APP_PASSWORD_HASH;
-  if (hash) return verifyAgainstHash(password, hash);
+  if (hash) return verifyPasswordHash(password, hash);
 
   const plain = process.env.APP_PASSWORD;
   if (plain) {
@@ -59,6 +57,32 @@ export function verifyCredentials(username: string, password: string): boolean {
     return timingSafeEqual(a, b);
   }
   return false;
+}
+
+/**
+ * Resolve the owner credential from PostgreSQL. A clean database deliberately falls back to the
+ * environment value so APP_PASSWORD remains a safe bootstrap credential.
+ */
+export async function verifyCredentialsAsync(username: string, password: string): Promise<boolean> {
+  const expectedUser = process.env.APP_USERNAME || "parent";
+  if (username !== expectedUser) return false;
+
+  const stored = await prisma.accountCredential.findUnique({ where: { id: "owner" } });
+  if (stored) return verifyPasswordHash(password, stored.passwordHash);
+  return verifyEnvironmentPassword(username, password);
+}
+
+/** Persist a new scrypt password hash after verifying the current credential. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<boolean> {
+  const username = process.env.APP_USERNAME || "parent";
+  if (!(await verifyCredentialsAsync(username, currentPassword))) return false;
+
+  await prisma.accountCredential.upsert({
+    where: { id: "owner" },
+    create: { id: "owner", passwordHash: hashPassword(newPassword) },
+    update: { passwordHash: hashPassword(newPassword) },
+  });
+  return true;
 }
 
 // --- Session token ---

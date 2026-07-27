@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hashPassword, verifyCredentials } from "../../src/lib/auth";
+import { hashPassword, verifyEnvironmentPassword, verifyPasswordHash } from "../../src/lib/auth";
 
 test("hashPassword produces valid scrypt format", () => {
   const hash = hashPassword("secret123");
@@ -9,21 +9,18 @@ test("hashPassword produces valid scrypt format", () => {
   assert.equal(parts.length, 3);
 });
 
-test("verifyCredentials evaluates APP_PASSWORD correctly", () => {
+test("verifyEnvironmentPassword evaluates APP_PASSWORD correctly", () => {
   process.env.APP_USERNAME = "admin";
   process.env.APP_PASSWORD = "my-secure-password";
   delete process.env.APP_PASSWORD_HASH;
 
-  assert.equal(verifyCredentials("admin", "my-secure-password"), true);
-  assert.equal(verifyCredentials("admin", "wrong-password"), false);
-  assert.equal(verifyCredentials("otheruser", "my-secure-password"), false);
+  assert.equal(verifyEnvironmentPassword("admin", "my-secure-password"), true);
+  assert.equal(verifyEnvironmentPassword("admin", "wrong-password"), false);
+  assert.equal(verifyEnvironmentPassword("otheruser", "my-secure-password"), false);
 });
 
-test("verifyCredentials evaluates APP_PASSWORD_HASH correctly", () => {
-  process.env.APP_USERNAME = "parent";
-  process.env.APP_PASSWORD_HASH = hashPassword("secret-pass");
-  delete process.env.APP_PASSWORD;
-
-  assert.equal(verifyCredentials("parent", "secret-pass"), true);
-  assert.equal(verifyCredentials("parent", "wrong-pass"), false);
+test("verifyPasswordHash verifies a generated scrypt hash", () => {
+  const hash = hashPassword("secret-pass");
+  assert.equal(verifyPasswordHash("secret-pass", hash), true);
+  assert.equal(verifyPasswordHash("wrong-pass", hash), false);
 });

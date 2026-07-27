@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
-import { createSessionToken, verifyCredentials, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth";
+import { createSessionToken, verifyCredentialsAsync, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth";
 import { jsonError, ok, handleError } from "@/lib/api";
 import { loginSchema } from "@/lib/validation";
 import { t } from "@/lib/strings";
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const { username, password } = loginSchema.parse(body);
 
-    if (!verifyCredentials(username, password)) {
+    if (!(await verifyCredentialsAsync(username, password))) {
       // Record the failed attempt (reset the window if it has elapsed).
       if (!rec || now - rec.first >= WINDOW_MS) attempts.set(key, { count: 1, first: now });
       else attempts.set(key, { count: rec.count + 1, first: rec.first });

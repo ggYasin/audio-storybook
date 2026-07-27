@@ -108,6 +108,12 @@ export const t = {
 
   // Settings (B8)
   account: "حساب کاربری",
+  changePassword: "تغییر رمز عبور",
+  currentPassword: "رمز عبور فعلی",
+  newPassword: "رمز عبور جدید",
+  confirmNewPassword: "تکرار رمز عبور جدید",
+  passwordChanged: "رمز عبور با موفقیت تغییر کرد.",
+  passwordHint: "برای امنیت بیشتر، از دست‌کم ۱۲ نویسه استفاده کنید.",
   version: "نسخهٔ ۱٫۰",
 
   // Auth
@@ -180,4 +186,3 @@ export const t = {
   emptyNoDownloads: "هنوز هیچ کتابی دانلود نشده است.",
   emptyNoDownloadsHint: "در صفحهٔ انتخاب راوی می‌توانید هر قصه را برای استفادهٔ آفلاین دانلود کنید.",
 } as const;
-

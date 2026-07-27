@@ -73,15 +73,18 @@ export function TextArea({
 export function Banner({
   children,
   tone = "error",
+  className,
 }: {
   children: React.ReactNode;
   tone?: "error" | "info";
+  className?: string;
 }) {
   return (
     <div
       className={clsx(
         "rounded-[14px] px-4 py-3 text-[14px] font-medium",
         tone === "error" ? "bg-danger-bg text-danger-text" : "bg-fill-2 text-tag-text",
+        className,
       )}
     >
       {children}
