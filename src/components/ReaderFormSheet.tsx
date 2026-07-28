@@ -88,6 +88,7 @@ export function ReaderFormSheet({
       <PhotoSheet
         open={photoSheetOpen}
         onClose={() => setPhotoSheetOpen(false)}
+        aspectMode="1:1"
         onPicked={(files) => files[0] && pick(files[0])}
       />
     </>

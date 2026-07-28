@@ -96,7 +96,7 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
       <Content className="mx-auto w-full max-w-[1240px] pb-10">
         <div className="grid gap-5 py-3 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
           <aside className="rounded-[24px] bg-surface p-4 shadow-soft lg:sticky lg:top-4">
-            <div className="mb-5 flex items-center gap-4 lg:flex-col">
+            <div className="mb-5">
               <BookCover
                 id={book.id}
                 name={name || book.name}
@@ -104,14 +104,14 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
                 width={3}
                 height={4}
                 fluid
-                className="w-24 shrink-0 sm:w-28 lg:w-full lg:max-w-48"
+                className="mx-auto max-w-40 sm:max-w-44 lg:max-w-48"
               />
-              <div className="min-w-0 flex-1 text-right lg:w-full">
+              <div className="mt-4 w-full text-right">
                 <FieldLabel>{t.coverPhoto}</FieldLabel>
                 <button
                   type="button"
                   onClick={() => setCoverSheet(true)}
-                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[14px] bg-fill-2 px-4 text-[14px] font-bold text-tag-text transition active:scale-[0.98]"
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-fill-2 px-4 text-[14px] font-bold text-tag-text transition active:scale-[0.98]"
                 >
                   <ImagePlus className="h-5 w-5" />
                   {book.coverUrl ? t.change : t.add}
@@ -273,12 +273,14 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
       <PhotoSheet
         open={coverSheet}
         onClose={() => setCoverSheet(false)}
+        aspectMode="3:4"
         onPicked={(files) => files[0] && uploadCover.mutate({ id: bookId, file: files[0] })}
       />
       <PhotoSheet
         open={pagesSheet}
         onClose={() => setPagesSheet(false)}
         multiple
+        aspectMode="3:4"
         onPicked={(files) => addPages.mutate({ id: bookId, files })}
       />
       <ConfirmDialog

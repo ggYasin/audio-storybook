@@ -185,16 +185,41 @@ test.describe.serial("deployed storybook", () => {
     await page.getByRole("button", { name: "ذخیره" }).click();
     await expect(page).toHaveURL(/\/parent\/b\//);
 
+    const editContent = page.locator("main").first();
+    await expect
+      .poll(() =>
+        editContent.evaluate((element) => element.scrollHeight > element.clientHeight),
+      )
+      .toBe(true);
+    await editContent.evaluate((element) => {
+      element.scrollTop = 240;
+    });
+    await expect.poll(() => editContent.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await editContent.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+
+    const coverButton = page.getByRole("button", { name: "افزودن", exact: true }).first();
+    const coverButtonBox = await coverButton.boundingBox();
+    expect(coverButtonBox).toBeTruthy();
+    expect(coverButtonBox!.x).toBeGreaterThanOrEqual(0);
+    expect(coverButtonBox!.x + coverButtonBox!.width).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
+
     await page.getByLabel("توضیحات").fill("توضیح آزمون خودکار");
     await page.getByRole("button", { name: "ذخیره" }).first().click();
     await expect(page.getByRole("button", { name: "ذخیره شد" }).first()).toBeVisible();
 
-    await page.getByRole("button", { name: "افزودن" }).first().click();
+    await coverButton.click();
     const galleryInput = page.locator('input[type="file"]:not([capture])').first();
     await galleryInput.setInputFiles("public/icons/icon-192.png");
 
     const photoEditor = page.getByRole("dialog", { name: "ویرایش عکس" });
     await expect(photoEditor).toBeVisible();
+    await expect(
+      photoEditor.getByRole("button", { name: "۳:۴ کتاب" }),
+    ).toHaveAttribute("aria-pressed", "true");
     const topLeftHandle = photoEditor.getByRole("button", {
       name: "تغییر اندازه از گوشهٔ بالا چپ",
     });
@@ -225,6 +250,26 @@ test.describe.serial("deployed storybook", () => {
       isPrimary: true,
     });
     await photoEditor.getByRole("button", { name: "انصراف" }).last().click();
+
+    await page.getByRole("button", { name: "افزودن صفحه" }).first().click();
+    const pageGalleryInput = page.locator('input[type="file"]:not([capture])').first();
+    await pageGalleryInput.setInputFiles([
+      "public/icons/icon-192.png",
+      "public/icons/icon-512.png",
+    ]);
+    await expect(photoEditor).toContainText("(۱ / ۲)");
+    await photoEditor.getByRole("button", { name: "اعمال و ذخیره" }).click();
+    await expect(photoEditor).toContainText("(۲ / ۲)");
+    await photoEditor.getByRole("button", { name: "اعمال و ذخیره" }).click();
+    await expect(photoEditor).toBeHidden();
+    await expect(page.getByRole("img", { name: "صفحهٔ ۱" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "صفحهٔ ۲" })).toBeVisible();
+
+    const firstPageBox = await page.getByRole("img", { name: "صفحهٔ ۱" }).boundingBox();
+    const secondPageBox = await page.getByRole("img", { name: "صفحهٔ ۲" }).boundingBox();
+    expect(firstPageBox).toBeTruthy();
+    expect(secondPageBox).toBeTruthy();
+    expect(Math.abs(firstPageBox!.y - secondPageBox!.y)).toBeLessThan(2);
 
     await page.getByRole("button", { name: "حذف کتاب", exact: true }).click();
     const bookDialog = page.getByRole("alertdialog");

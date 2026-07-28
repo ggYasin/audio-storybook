@@ -140,7 +140,7 @@ export function SortablePageGrid({
       </div>
       <div
         ref={gridRef}
-        className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr))]"
+        className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,8.75rem),1fr))] sm:[grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr))]"
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
@@ -177,13 +177,13 @@ export function SortablePageGrid({
                 <X className="h-4.5 w-4.5" />
               </button>
 
-              <div className="absolute inset-x-2 bottom-2 grid grid-cols-[1fr_44px_1fr] gap-1.5 rounded-[14px] bg-black/55 p-1.5 backdrop-blur-sm">
+              <div className="absolute inset-x-1.5 bottom-1.5 grid grid-cols-[1fr_44px_1fr] gap-1 rounded-[12px] bg-black/55 p-1 backdrop-blur-sm sm:inset-x-2 sm:bottom-2 sm:gap-1.5 sm:rounded-[14px] sm:p-1.5">
                 <button
                   type="button"
                   onClick={() => moveBy(page.id, -1)}
                   disabled={i === 0 || reordering}
                   aria-label={`انتقال ${pageName} به قبل`}
-                  className="grid min-h-11 place-items-center rounded-[10px] bg-white/90 text-ink disabled:opacity-35"
+                  className="grid min-h-11 min-w-0 place-items-center rounded-[9px] bg-white/90 text-ink disabled:opacity-35 sm:rounded-[10px]"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
@@ -201,7 +201,7 @@ export function SortablePageGrid({
                     }
                   }}
                   aria-label={`کشیدن برای جابه‌جایی ${pageName}`}
-                  className="grid h-11 w-11 touch-none cursor-grab place-items-center rounded-[10px] bg-accent-2 text-white active:cursor-grabbing disabled:cursor-wait disabled:opacity-55"
+                  className="grid h-11 w-11 min-w-0 touch-none cursor-grab place-items-center rounded-[9px] bg-accent-2 text-white active:cursor-grabbing disabled:cursor-wait disabled:opacity-55 sm:rounded-[10px]"
                 >
                   <GripVertical className="h-5 w-5" />
                 </button>
@@ -210,7 +210,7 @@ export function SortablePageGrid({
                   onClick={() => moveBy(page.id, 1)}
                   disabled={i === ordered.length - 1 || reordering}
                   aria-label={`انتقال ${pageName} به بعد`}
-                  className="grid min-h-11 place-items-center rounded-[10px] bg-white/90 text-ink disabled:opacity-35"
+                  className="grid min-h-11 min-w-0 place-items-center rounded-[9px] bg-white/90 text-ink disabled:opacity-35 sm:rounded-[10px]"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>

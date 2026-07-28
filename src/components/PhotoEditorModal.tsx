@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { RotateCw, RotateCcw, RefreshCw, Check, X, Crop as CropIcon } from "lucide-react";
 import { t } from "@/lib/strings";
+import { toFa } from "@/lib/persian";
 import { CTAButton, SecondaryButton } from "./ui";
 
 export interface CropRect {
@@ -12,23 +13,61 @@ export interface CropRect {
   h: number; // 0..1
 }
 
-type AspectRatioMode = "free" | "1:1" | "3:4";
+export type AspectRatioMode = "free" | "1:1" | "3:4";
 
 interface PhotoEditorModalProps {
   open: boolean;
   file: File | null;
+  initialAspect?: AspectRatioMode;
+  queuePosition?: { current: number; total: number };
   onClose: () => void;
   onConfirm: (editedFile: File) => void;
 }
 
-export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditorModalProps) {
+function cropForAspect(
+  image: HTMLImageElement,
+  rotation: number,
+  mode: AspectRatioMode,
+): CropRect {
+  if (mode === "free") return { x: 0, y: 0, w: 1, h: 1 };
+
+  const isQuarterTurn = rotation % 180 !== 0;
+  const rotatedWidth = isQuarterTurn ? image.height : image.width;
+  const rotatedHeight = isQuarterTurn ? image.width : image.height;
+  const targetRatio = mode === "1:1" ? 1 : 3 / 4;
+
+  let width = 1;
+  let height = (rotatedWidth / rotatedHeight) / targetRatio;
+  if (height > 1) {
+    height = 1;
+    width = (rotatedHeight / rotatedWidth) * targetRatio;
+  }
+
+  return {
+    x: (1 - width) / 2,
+    y: (1 - height) / 2,
+    w: width,
+    h: height,
+  };
+}
+
+export function PhotoEditorModal({
+  open,
+  file,
+  initialAspect = "free",
+  queuePosition,
+  onClose,
+  onConfirm,
+}: PhotoEditorModalProps) {
   const [imgElement, setImgElement] = useState<HTMLImageElement | null>(null);
   const [rotation, setRotation] = useState<number>(0); // 0, 90, 180, 270
   const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, w: 1, h: 1 });
   const [aspect, setAspect] = useState<AspectRatioMode>("free");
   const [saving, setSaving] = useState(false);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
   const activeDragRef = useRef<{
     type: "move" | "tl" | "tr" | "bl" | "br";
     startX: number;
@@ -36,13 +75,17 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
     initialCrop: CropRect;
   } | null>(null);
 
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+
   // Load image element when file changes
   useEffect(() => {
     if (!open || !file) {
       setImgElement(null);
       setRotation(0);
       setCrop({ x: 0, y: 0, w: 1, h: 1 });
-      setAspect("free");
+      setAspect(initialAspect);
       return;
     }
 
@@ -51,15 +94,35 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
     img.onload = () => {
       setImgElement(img);
       setRotation(0);
-      setCrop({ x: 0, y: 0, w: 1, h: 1 });
-      setAspect("free");
+      setCrop(cropForAspect(img, 0, initialAspect));
+      setAspect(initialAspect);
     };
     img.src = url;
 
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [open, file]);
+  }, [open, file, initialAspect]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusFrame = window.requestAnimationFrame(() => {
+      dialogRef.current
+        ?.querySelector<HTMLElement>("button")
+        ?.focus({ preventScroll: true });
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
 
   // Rotated dimensions
   const getRotatedDimensions = useCallback(() => {
@@ -76,27 +139,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
     (mode: AspectRatioMode, currentRotation: number) => {
       if (!imgElement) return;
       setAspect(mode);
-      if (mode === "free") return;
-
-      const is90 = currentRotation % 180 !== 0;
-      const rotW = is90 ? imgElement.height : imgElement.width;
-      const rotH = is90 ? imgElement.width : imgElement.height;
-
-      let targetRatio = 1; // 1:1
-      if (mode === "3:4") targetRatio = 3 / 4;
-
-      // Fit aspect ratio box inside 0..1 relative space
-      let newW = 1;
-      let newH = (rotW / rotH) / targetRatio;
-
-      if (newH > 1) {
-        newH = 1;
-        newW = (rotH / rotW) * targetRatio;
-      }
-
-      const newX = (1 - newW) / 2;
-      const newY = (1 - newH) / 2;
-      setCrop({ x: Math.max(0, newX), y: Math.max(0, newY), w: Math.min(1, newW), h: Math.min(1, newH) });
+      if (mode !== "free") setCrop(cropForAspect(imgElement, currentRotation, mode));
     },
     [imgElement]
   );
@@ -114,8 +157,8 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
 
   const handleReset = () => {
     setRotation(0);
-    setCrop({ x: 0, y: 0, w: 1, h: 1 });
-    setAspect("free");
+    setCrop(imgElement ? cropForAspect(imgElement, 0, initialAspect) : { x: 0, y: 0, w: 1, h: 1 });
+    setAspect(initialAspect);
   };
 
   // Pointer drag logic for crop box
@@ -125,7 +168,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
   ) => {
     e.stopPropagation();
     e.preventDefault();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
 
     activeDragRef.current = {
       type,
@@ -150,6 +193,38 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
     if (type === "move") {
       x = Math.max(0, Math.min(1 - w, initialCrop.x + dx));
       y = Math.max(0, Math.min(1 - h, initialCrop.y + dy));
+    } else if (aspect !== "free") {
+      const horizontalScale =
+        type === "tl" || type === "bl"
+          ? (initialCrop.w - dx) / initialCrop.w
+          : (initialCrop.w + dx) / initialCrop.w;
+      const verticalScale =
+        type === "tl" || type === "tr"
+          ? (initialCrop.h - dy) / initialCrop.h
+          : (initialCrop.h + dy) / initialCrop.h;
+      const scale =
+        Math.abs(horizontalScale - 1) > Math.abs(verticalScale - 1)
+          ? horizontalScale
+          : verticalScale;
+      const right = initialCrop.x + initialCrop.w;
+      const bottom = initialCrop.y + initialCrop.h;
+      const maxHorizontalScale =
+        type === "tl" || type === "bl"
+          ? right / initialCrop.w
+          : (1 - initialCrop.x) / initialCrop.w;
+      const maxVerticalScale =
+        type === "tl" || type === "tr"
+          ? bottom / initialCrop.h
+          : (1 - initialCrop.y) / initialCrop.h;
+      const minScale = Math.max(MIN_SIZE / initialCrop.w, MIN_SIZE / initialCrop.h);
+      const nextScale = Math.max(
+        minScale,
+        Math.min(maxHorizontalScale, maxVerticalScale, scale),
+      );
+      w = initialCrop.w * nextScale;
+      h = initialCrop.h * nextScale;
+      x = type === "tl" || type === "bl" ? right - w : initialCrop.x;
+      y = type === "tl" || type === "tr" ? bottom - h : initialCrop.y;
     } else if (type === "tl") {
       const right = initialCrop.x + initialCrop.w;
       const bottom = initialCrop.y + initialCrop.h;
@@ -254,7 +329,6 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
               lastModified: Date.now(),
             });
             onConfirm(editedFile);
-            onClose();
           }
           setSaving(false);
         },
@@ -275,6 +349,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex flex-col overscroll-none bg-black/90 text-white backdrop-blur-md animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
@@ -292,7 +367,14 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
         </button>
         <div className="flex items-center gap-2 text-[16px] font-extrabold text-white">
           <CropIcon className="h-5 w-5 text-accent-2" />
-          <span>{t.editPhoto}</span>
+          <span>
+            {t.editPhoto}
+            {queuePosition ? (
+              <span className="fa-num mr-1 text-[12px] font-medium text-white/65">
+                ({toFa(queuePosition.current)} / {toFa(queuePosition.total)})
+              </span>
+            ) : null}
+          </span>
         </div>
         <button
           type="button"
@@ -305,14 +387,13 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
       </header>
 
       {/* Main Preview & Crop Area */}
-      <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-8 py-3 select-none sm:px-12 sm:py-4">
+      <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-6 py-3 select-none [container-type:size] sm:px-12 sm:py-4">
         <div
           ref={containerRef}
           className="relative shrink-0 touch-none shadow-2xl"
           style={{
             aspectRatio: `${rotW} / ${rotH}`,
-            width: `min(calc(100vw - 4rem), calc((100dvh - 15rem) * ${previewRatio}))`,
-            height: `min(calc(100dvh - 15rem), calc((100vw - 4rem) / ${previewRatio}))`,
+            width: `min(100%, calc(100cqh * ${previewRatio}))`,
             maxWidth: "100%",
             maxHeight: "100%",
             touchAction: "none",
@@ -415,6 +496,9 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
             </button>
           </div>
         </div>
+        <p className="pointer-events-none absolute inset-x-3 bottom-1 text-center text-[11px] font-medium text-white/70">
+          کادر را جابه‌جا کنید و برای تغییر اندازه، گوشه‌ها را بکشید.
+        </p>
       </main>
 
       {/* Control Bar: Rotation & Aspect ratio */}
@@ -448,6 +532,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
           <button
             type="button"
             onClick={() => applyAspectRatio("free", rotation)}
+            aria-pressed={aspect === "free"}
             className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
               aspect === "free"
                 ? "bg-accent-2 text-white shadow-cta"
@@ -459,6 +544,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
           <button
             type="button"
             onClick={() => applyAspectRatio("1:1", rotation)}
+            aria-pressed={aspect === "1:1"}
             className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
               aspect === "1:1"
                 ? "bg-accent-2 text-white shadow-cta"
@@ -470,6 +556,7 @@ export function PhotoEditorModal({ open, file, onClose, onConfirm }: PhotoEditor
           <button
             type="button"
             onClick={() => applyAspectRatio("3:4", rotation)}
+            aria-pressed={aspect === "3:4"}
             className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
               aspect === "3:4"
                 ? "bg-accent-2 text-white shadow-cta"

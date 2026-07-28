@@ -137,9 +137,11 @@ button:disabled {
   position: relative;
   isolation: isolate;
   display: flex;
+  height: 100dvh;
   min-height: 100dvh;
   width: 100%;
   flex-direction: column;
+  overflow: hidden;
   padding-block-start: env(safe-area-inset-top);
   padding-block-end: env(safe-area-inset-bottom);
 }
@@ -182,6 +184,7 @@ button:disabled {
 }
 
 .screen-content {
+  min-height: 0;
   max-width: var(--screen-content-width);
   padding-inline: clamp(1rem, 3vw, 2rem);
   padding-block-end: clamp(1.5rem, 3vw, 2.75rem);

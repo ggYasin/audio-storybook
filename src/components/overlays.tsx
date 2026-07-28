@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { CTAButton, SecondaryButton } from "./ui";
-import { PhotoEditorModal } from "./PhotoEditorModal";
+import { PhotoEditorModal, type AspectRatioMode } from "./PhotoEditorModal";
 import { t } from "@/lib/strings";
 
 const FOCUSABLE =
@@ -254,11 +254,13 @@ export function PhotoSheet({
   onClose,
   onPicked,
   multiple = false,
+  aspectMode = "free",
 }: {
   open: boolean;
   onClose: () => void;
   onPicked: (files: File[]) => void;
   multiple?: boolean;
+  aspectMode?: AspectRatioMode;
 }) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
@@ -309,7 +311,7 @@ export function PhotoSheet({
 
   return (
     <>
-      <BottomSheet open={open} onClose={onClose}>
+      <BottomSheet open={open && !currentEditingFile} onClose={onClose}>
         <div className="flex flex-col gap-3">
           <CTAButton onClick={() => cameraRef.current?.click()}>
             <Camera className="h-5 w-5" />
@@ -341,6 +343,12 @@ export function PhotoSheet({
       <PhotoEditorModal
         open={Boolean(currentEditingFile)}
         file={currentEditingFile}
+        initialAspect={aspectMode}
+        queuePosition={
+          pendingQueue.length > 1 && currentIndex >= 0
+            ? { current: currentIndex + 1, total: pendingQueue.length }
+            : undefined
+        }
         onClose={() => {
           setPendingQueue([]);
           setCurrentIndex(-1);
