@@ -145,9 +145,10 @@ test.describe.serial("deployed storybook", () => {
     const firstPage = page.getByRole("img", { name: "صفحهٔ ۱" });
     const pageBox = await firstPage.boundingBox();
     expect(pageBox).toBeTruthy();
-    await page.mouse.move(pageBox!.x + pageBox!.width * 0.82, pageBox!.y + pageBox!.height / 2);
+    // RTL page turning intentionally advances with a left-to-right gesture.
+    await page.mouse.move(pageBox!.x + pageBox!.width * 0.18, pageBox!.y + pageBox!.height / 2);
     await page.mouse.down();
-    await page.mouse.move(pageBox!.x + pageBox!.width * 0.18, pageBox!.y + pageBox!.height / 2, {
+    await page.mouse.move(pageBox!.x + pageBox!.width * 0.82, pageBox!.y + pageBox!.height / 2, {
       steps: 5,
     });
     await page.mouse.up();
