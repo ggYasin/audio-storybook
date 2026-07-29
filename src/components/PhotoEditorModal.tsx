@@ -1,19 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
-import { RotateCw, RotateCcw, RefreshCw, Check, X, Crop as CropIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Crop as CropIcon,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  ScanLine,
+  Sparkles,
+  X,
+} from "lucide-react";
+import {
+  detectDocumentCorners,
+  rectifyDocument,
+  type DocumentCorners as PageCorners,
+  type DocumentPoint as PageCorner,
+} from "@/lib/document-scanner";
 import { t } from "@/lib/strings";
 import { toFa } from "@/lib/persian";
 import { CTAButton, SecondaryButton } from "./ui";
 
-export interface CropRect {
-  x: number; // 0..1
-  y: number; // 0..1
-  w: number; // 0..1
-  h: number; // 0..1
-}
-
 export type AspectRatioMode = "free" | "1:1" | "3:4";
+type CornerName = keyof PageCorners;
 
 interface PhotoEditorModalProps {
   open: boolean;
@@ -24,31 +33,106 @@ interface PhotoEditorModalProps {
   onConfirm: (editedFile: File) => void;
 }
 
-function cropForAspect(
+const INSET_CORNERS: PageCorners = {
+  tl: { x: 0.05, y: 0.05 },
+  tr: { x: 0.95, y: 0.05 },
+  br: { x: 0.95, y: 0.95 },
+  bl: { x: 0.05, y: 0.95 },
+};
+
+const cloneCorners = (corners: PageCorners): PageCorners => ({
+  tl: { ...corners.tl },
+  tr: { ...corners.tr },
+  br: { ...corners.br },
+  bl: { ...corners.bl },
+});
+
+const rotatedDimensions = (image: HTMLImageElement, rotation: number) => {
+  const quarterTurn = rotation % 180 !== 0;
+  return {
+    width: quarterTurn ? image.height : image.width,
+    height: quarterTurn ? image.width : image.height,
+  };
+};
+
+function drawRotatedImage(
   image: HTMLImageElement,
   rotation: number,
-  mode: AspectRatioMode,
-): CropRect {
-  if (mode === "free") return { x: 0, y: 0, w: 1, h: 1 };
+  maxDimension?: number,
+) {
+  const dimensions = rotatedDimensions(image, rotation);
+  const scale = maxDimension
+    ? Math.min(1, maxDimension / Math.max(dimensions.width, dimensions.height))
+    : 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(dimensions.width * scale));
+  canvas.height = Math.max(1, Math.round(dimensions.height * scale));
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Could not get canvas context");
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate((rotation * Math.PI) / 180);
+  context.drawImage(
+    image,
+    (-image.width * scale) / 2,
+    (-image.height * scale) / 2,
+    image.width * scale,
+    image.height * scale,
+  );
+  return canvas;
+}
 
-  const isQuarterTurn = rotation % 180 !== 0;
-  const rotatedWidth = isQuarterTurn ? image.height : image.width;
-  const rotatedHeight = isQuarterTurn ? image.width : image.height;
-  const targetRatio = mode === "1:1" ? 1 : 3 / 4;
-
-  let width = 1;
-  let height = (rotatedWidth / rotatedHeight) / targetRatio;
-  if (height > 1) {
-    height = 1;
-    width = (rotatedHeight / rotatedWidth) * targetRatio;
-  }
-
+async function detectFromImage(image: HTMLImageElement, rotation: number) {
+  const canvas = drawRotatedImage(image, rotation, 360);
+  const result = await detectDocumentCorners(canvas);
   return {
-    x: (1 - width) / 2,
-    y: (1 - height) / 2,
-    w: width,
-    h: height,
+    corners: result.corners,
+    confidence: result.detected ? 1 : 0,
   };
+}
+
+function cropCanvasForAspect(
+  source: HTMLCanvasElement,
+  aspect: AspectRatioMode,
+) {
+  if (aspect === "free") return source;
+  const targetRatio = aspect === "1:1" ? 1 : 3 / 4;
+  const sourceRatio = source.width / source.height;
+  let sourceX = 0;
+  let sourceY = 0;
+  let sourceWidth = source.width;
+  let sourceHeight = source.height;
+  if (sourceRatio > targetRatio) {
+    sourceWidth = Math.round(source.height * targetRatio);
+    sourceX = Math.round((source.width - sourceWidth) / 2);
+  } else {
+    sourceHeight = Math.round(source.width / targetRatio);
+    sourceY = Math.round((source.height - sourceHeight) / 2);
+  }
+  const output = document.createElement("canvas");
+  output.width = Math.max(1, sourceWidth);
+  output.height = Math.max(1, sourceHeight);
+  const context = output.getContext("2d");
+  if (!context) throw new Error("Could not get output canvas context");
+  context.drawImage(
+    source,
+    sourceX,
+    sourceY,
+    sourceWidth,
+    sourceHeight,
+    0,
+    0,
+    output.width,
+    output.height,
+  );
+  return output;
+}
+
+function polygonPoints(corners: PageCorners) {
+  return `${corners.tl.x * 100},${corners.tl.y * 100} ${
+    corners.tr.x * 100
+  },${corners.tr.y * 100} ${corners.br.x * 100},${corners.br.y * 100} ${
+    corners.bl.x * 100
+  },${corners.bl.y * 100}`;
 }
 
 export function PhotoEditorModal({
@@ -59,59 +143,74 @@ export function PhotoEditorModal({
   onClose,
   onConfirm,
 }: PhotoEditorModalProps) {
-  const [imgElement, setImgElement] = useState<HTMLImageElement | null>(null);
-  const [rotation, setRotation] = useState<number>(0); // 0, 90, 180, 270
-  const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, w: 1, h: 1 });
-  const [aspect, setAspect] = useState<AspectRatioMode>("free");
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const [rotation, setRotation] = useState(0);
+  const [corners, setCorners] = useState<PageCorners>(cloneCorners(INSET_CORNERS));
+  const [aspect, setAspect] = useState<AspectRatioMode>(initialAspect);
+  const [confidence, setConfidence] = useState(0);
+  const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
-  const activeDragRef = useRef<{
-    type: "move" | "tl" | "tr" | "bl" | "br";
+  const dragRef = useRef<{
+    type: "move" | CornerName;
     startX: number;
     startY: number;
-    initialCrop: CropRect;
+    initial: PageCorners;
   } | null>(null);
 
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
 
-  // Load image element when file changes
+  const runDetection = useCallback(
+    (targetImage: HTMLImageElement, targetRotation: number) => {
+      setDetecting(true);
+      window.requestAnimationFrame(() => {
+        void detectFromImage(targetImage, targetRotation)
+          .then((result) => {
+            setCorners(cloneCorners(result.corners));
+            setConfidence(result.confidence);
+          })
+          .catch(() => {
+            setCorners(cloneCorners(INSET_CORNERS));
+            setConfidence(0);
+          })
+          .finally(() => setDetecting(false));
+      });
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!open || !file) {
-      setImgElement(null);
+      setImage(null);
       setRotation(0);
-      setCrop({ x: 0, y: 0, w: 1, h: 1 });
+      setCorners(cloneCorners(INSET_CORNERS));
       setAspect(initialAspect);
+      setConfidence(0);
       return;
     }
-
     const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      setImgElement(img);
+    const nextImage = new Image();
+    nextImage.onload = () => {
+      setImage(nextImage);
       setRotation(0);
-      setCrop(cropForAspect(img, 0, initialAspect));
       setAspect(initialAspect);
+      runDetection(nextImage, 0);
     };
-    img.src = url;
-
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [open, file, initialAspect]);
+    nextImage.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file, initialAspect, open, runDetection]);
 
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const focusFrame = window.requestAnimationFrame(() => {
-      dialogRef.current
-        ?.querySelector<HTMLElement>("button")
-        ?.focus({ preventScroll: true });
+      dialogRef.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
     });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeRef.current();
@@ -124,228 +223,138 @@ export function PhotoEditorModal({
     };
   }, [open]);
 
-  // Rotated dimensions
-  const getRotatedDimensions = useCallback(() => {
-    if (!imgElement) return { w: 0, h: 0 };
-    const is90 = rotation % 180 !== 0;
-    return {
-      w: is90 ? imgElement.height : imgElement.width,
-      h: is90 ? imgElement.width : imgElement.height,
-    };
-  }, [imgElement, rotation]);
-
-  // Apply Aspect ratio helper
-  const applyAspectRatio = useCallback(
-    (mode: AspectRatioMode, currentRotation: number) => {
-      if (!imgElement) return;
-      setAspect(mode);
-      if (mode !== "free") setCrop(cropForAspect(imgElement, currentRotation, mode));
-    },
-    [imgElement]
-  );
-
-  // Rotate handlers
-  const handleRotate = (delta: number) => {
-    const nextRot = (rotation + delta + 360) % 360;
-    setRotation(nextRot);
-    if (aspect !== "free") {
-      applyAspectRatio(aspect, nextRot);
-    } else {
-      setCrop({ x: 0, y: 0, w: 1, h: 1 });
-    }
+  const rotate = (delta: number) => {
+    if (!image) return;
+    const nextRotation = (rotation + delta + 360) % 360;
+    setRotation(nextRotation);
+    runDetection(image, nextRotation);
   };
 
-  const handleReset = () => {
+  const reset = () => {
+    if (!image) return;
     setRotation(0);
-    setCrop(imgElement ? cropForAspect(imgElement, 0, initialAspect) : { x: 0, y: 0, w: 1, h: 1 });
     setAspect(initialAspect);
+    runDetection(image, 0);
   };
 
-  // Pointer drag logic for crop box
-  const handlePointerDown = (
-    e: React.PointerEvent,
-    type: "move" | "tl" | "tr" | "bl" | "br"
+  const startDrag = (
+    event: React.PointerEvent,
+    type: "move" | CornerName,
   ) => {
-    e.stopPropagation();
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-
-    activeDragRef.current = {
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
       type,
-      startX: e.clientX,
-      startY: e.clientY,
-      initialCrop: { ...crop },
+      startX: event.clientX,
+      startY: event.clientY,
+      initial: cloneCorners(corners),
     };
+    setConfidence(-1);
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!activeDragRef.current || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-
-    const { type, startX, startY, initialCrop } = activeDragRef.current;
-    const dx = (e.clientX - startX) / rect.width;
-    const dy = (e.clientY - startY) / rect.height;
-
-    let { x, y, w, h } = initialCrop;
-    const MIN_SIZE = 0.1;
-
-    if (type === "move") {
-      x = Math.max(0, Math.min(1 - w, initialCrop.x + dx));
-      y = Math.max(0, Math.min(1 - h, initialCrop.y + dy));
-    } else if (aspect !== "free") {
-      const horizontalScale =
-        type === "tl" || type === "bl"
-          ? (initialCrop.w - dx) / initialCrop.w
-          : (initialCrop.w + dx) / initialCrop.w;
-      const verticalScale =
-        type === "tl" || type === "tr"
-          ? (initialCrop.h - dy) / initialCrop.h
-          : (initialCrop.h + dy) / initialCrop.h;
-      const scale =
-        Math.abs(horizontalScale - 1) > Math.abs(verticalScale - 1)
-          ? horizontalScale
-          : verticalScale;
-      const right = initialCrop.x + initialCrop.w;
-      const bottom = initialCrop.y + initialCrop.h;
-      const maxHorizontalScale =
-        type === "tl" || type === "bl"
-          ? right / initialCrop.w
-          : (1 - initialCrop.x) / initialCrop.w;
-      const maxVerticalScale =
-        type === "tl" || type === "tr"
-          ? bottom / initialCrop.h
-          : (1 - initialCrop.y) / initialCrop.h;
-      const minScale = Math.max(MIN_SIZE / initialCrop.w, MIN_SIZE / initialCrop.h);
-      const nextScale = Math.max(
-        minScale,
-        Math.min(maxHorizontalScale, maxVerticalScale, scale),
-      );
-      w = initialCrop.w * nextScale;
-      h = initialCrop.h * nextScale;
-      x = type === "tl" || type === "bl" ? right - w : initialCrop.x;
-      y = type === "tl" || type === "tr" ? bottom - h : initialCrop.y;
-    } else if (type === "tl") {
-      const right = initialCrop.x + initialCrop.w;
-      const bottom = initialCrop.y + initialCrop.h;
-      x = Math.max(0, Math.min(right - MIN_SIZE, initialCrop.x + dx));
-      y = Math.max(0, Math.min(bottom - MIN_SIZE, initialCrop.y + dy));
-      w = right - x;
-      h = bottom - y;
-    } else if (type === "tr") {
-      const left = initialCrop.x;
-      const bottom = initialCrop.y + initialCrop.h;
-      const right = Math.min(1, Math.max(left + MIN_SIZE, initialCrop.x + initialCrop.w + dx));
-      y = Math.max(0, Math.min(bottom - MIN_SIZE, initialCrop.y + dy));
-      x = left;
-      w = right - left;
-      h = bottom - y;
-    } else if (type === "bl") {
-      const right = initialCrop.x + initialCrop.w;
-      const top = initialCrop.y;
-      x = Math.max(0, Math.min(right - MIN_SIZE, initialCrop.x + dx));
-      const bottom = Math.min(1, Math.max(top + MIN_SIZE, initialCrop.y + initialCrop.h + dy));
-      w = right - x;
-      h = bottom - top;
-      y = top;
-    } else if (type === "br") {
-      const left = initialCrop.x;
-      const top = initialCrop.y;
-      const right = Math.min(1, Math.max(left + MIN_SIZE, initialCrop.x + initialCrop.w + dx));
-      const bottom = Math.min(1, Math.max(top + MIN_SIZE, initialCrop.y + initialCrop.h + dy));
-      x = left;
-      y = top;
-      w = right - left;
-      h = bottom - top;
+  const moveDrag = (event: React.PointerEvent) => {
+    if (!dragRef.current || !containerRef.current) return;
+    const bounds = containerRef.current.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const dx = (event.clientX - dragRef.current.startX) / bounds.width;
+    const dy = (event.clientY - dragRef.current.startY) / bounds.height;
+    const next = cloneCorners(dragRef.current.initial);
+    if (dragRef.current.type === "move") {
+      const values = Object.values(dragRef.current.initial);
+      const minX = Math.min(...values.map((point) => point.x));
+      const maxX = Math.max(...values.map((point) => point.x));
+      const minY = Math.min(...values.map((point) => point.y));
+      const maxY = Math.max(...values.map((point) => point.y));
+      const safeDx = Math.max(-minX, Math.min(1 - maxX, dx));
+      const safeDy = Math.max(-minY, Math.min(1 - maxY, dy));
+      for (const name of Object.keys(next) as CornerName[]) {
+        next[name].x += safeDx;
+        next[name].y += safeDy;
+      }
+    } else {
+      const name = dragRef.current.type;
+      const margin = 0.035;
+      const horizontalLimit =
+        name === "tl" || name === "bl"
+          ? Math.min(next.tr.x, next.br.x) - margin
+          : Math.max(next.tl.x, next.bl.x) + margin;
+      const verticalLimit =
+        name === "tl" || name === "tr"
+          ? Math.min(next.bl.y, next.br.y) - margin
+          : Math.max(next.tl.y, next.tr.y) + margin;
+      next[name] = {
+        x:
+          name === "tl" || name === "bl"
+            ? Math.max(0, Math.min(horizontalLimit, next[name].x + dx))
+            : Math.min(1, Math.max(horizontalLimit, next[name].x + dx)),
+        y:
+          name === "tl" || name === "tr"
+            ? Math.max(0, Math.min(verticalLimit, next[name].y + dy))
+            : Math.min(1, Math.max(verticalLimit, next[name].y + dy)),
+      };
     }
-
-    setCrop({ x, y, w, h });
+    setCorners(next);
   };
 
-  const handlePointerUp = () => {
-    activeDragRef.current = null;
+  const stopDrag = () => {
+    dragRef.current = null;
   };
 
-  const handlePointerCancel = () => {
-    activeDragRef.current = null;
-  };
-
-  // Perform canvas crop & rotation rendering and export File
-  const handleSave = async () => {
-    if (!imgElement || !file) return;
+  const save = async () => {
+    if (!image || !file) return;
     setSaving(true);
-
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
     try {
-      const is90 = rotation % 180 !== 0;
-      const origW = imgElement.width;
-      const origH = imgElement.height;
-      const rotW = is90 ? origH : origW;
-      const rotH = is90 ? origW : origH;
-
-      // 1. Draw rotated full image onto offscreen canvas
-      const rotCanvas = document.createElement("canvas");
-      rotCanvas.width = rotW;
-      rotCanvas.height = rotH;
-      const rotCtx = rotCanvas.getContext("2d");
-
-      if (!rotCtx) throw new Error("Could not get canvas context");
-
-      rotCtx.translate(rotW / 2, rotH / 2);
-      rotCtx.rotate((rotation * Math.PI) / 180);
-      rotCtx.drawImage(imgElement, -origW / 2, -origH / 2);
-
-      // 2. Crop selection
-      const cropPxX = Math.round(crop.x * rotW);
-      const cropPxY = Math.round(crop.y * rotH);
-      const cropPxW = Math.round(crop.w * rotW);
-      const cropPxH = Math.round(crop.h * rotH);
-
-      const outCanvas = document.createElement("canvas");
-      outCanvas.width = Math.max(1, cropPxW);
-      outCanvas.height = Math.max(1, cropPxH);
-      const outCtx = outCanvas.getContext("2d");
-
-      if (!outCtx) throw new Error("Could not get output canvas context");
-
-      outCtx.drawImage(
-        rotCanvas,
-        cropPxX,
-        cropPxY,
-        cropPxW,
-        cropPxH,
-        0,
-        0,
-        outCanvas.width,
-        outCanvas.height
-      );
-
-      // 3. Export to File
+      const rotated = drawRotatedImage(image, rotation);
+      // A non-document photo (for example, an illustrated cover) has no reliable
+      // quadrilateral. Preserve its normal crop rather than making saving depend on
+      // perspective extraction. Detected pages still use the full correction path.
+      const perspectiveCanvas =
+        confidence > 0 ? await rectifyDocument(rotated, corners) : rotated;
+      const output = cropCanvasForAspect(perspectiveCanvas, aspect);
       const mimeType = file.type || "image/jpeg";
-      outCanvas.toBlob(
+      output.toBlob(
         (blob) => {
           if (blob) {
-            const editedFile = new File([blob], file.name, {
-              type: mimeType,
-              lastModified: Date.now(),
-            });
-            onConfirm(editedFile);
+            onConfirm(
+              new File([blob], file.name, {
+                type: mimeType,
+                lastModified: Date.now(),
+              }),
+            );
           }
           setSaving(false);
         },
         mimeType,
-        0.92
+        0.92,
       );
-    } catch (err) {
-      console.error("Failed to edit photo", err);
+    } catch (error) {
+      console.error("Failed to edit photo", error);
       setSaving(false);
     }
   };
 
-  if (!open || !file || !imgElement) return null;
+  if (!open || !file || !image) return null;
 
-  const { w: rotW, h: rotH } = getRotatedDimensions();
-  const isQuarterTurn = rotation % 180 !== 0;
-  const previewRatio = rotW / rotH;
+  const dimensions = rotatedDimensions(image, rotation);
+  const previewRatio = dimensions.width / dimensions.height;
+  const status =
+    confidence < 0
+      ? "کادر دستی"
+      : confidence === 0
+        ? "کادر پیشنهادی — گوشه‌ها را بررسی کنید"
+        : "صفحه به‌طور خودکار پیدا شد";
+
+  const handles: Array<{
+    name: CornerName;
+    label: string;
+  }> = [
+    { name: "tl", label: "گوشهٔ بالا چپ صفحه" },
+    { name: "tr", label: "گوشهٔ بالا راست صفحه" },
+    { name: "br", label: "گوشهٔ پایین راست صفحه" },
+    { name: "bl", label: "گوشهٔ پایین چپ صفحه" },
+  ];
 
   return (
     <div
@@ -355,19 +364,18 @@ export function PhotoEditorModal({
       aria-modal="true"
       aria-label={t.editPhoto}
     >
-      {/* Header */}
       <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-white/10 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-4">
         <button
           type="button"
           onClick={onClose}
-          className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white transition active:scale-95"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 transition active:scale-95"
           aria-label={t.cancel}
         >
           <X className="h-5 w-5" />
         </button>
-        <div className="flex items-center gap-2 text-[16px] font-extrabold text-white">
-          <CropIcon className="h-5 w-5 text-accent-2" />
-          <span>
+        <div className="flex min-w-0 items-center gap-2 text-[16px] font-extrabold">
+          <CropIcon className="h-5 w-5 shrink-0 text-accent-2" />
+          <span className="truncate">
             {t.editPhoto}
             {queuePosition ? (
               <span className="fa-num mr-1 text-[12px] font-medium text-white/65">
@@ -378,148 +386,133 @@ export function PhotoEditorModal({
         </div>
         <button
           type="button"
-          onClick={handleReset}
-          className="flex h-12 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[13px] font-bold text-white/90 transition active:scale-95"
+          onClick={reset}
+          className="flex h-12 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[13px] font-bold transition active:scale-95"
         >
           <RefreshCw className="h-4 w-4" />
           <span>{t.resetEdit}</span>
         </button>
       </header>
 
-      {/* Main Preview & Crop Area */}
-      <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-6 py-3 select-none [container-type:size] sm:px-12 sm:py-4">
+      <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-7 py-9 select-none [container-type:size] sm:px-14 sm:py-10">
         <div
           ref={containerRef}
-          className="relative shrink-0 touch-none shadow-2xl"
+          className="relative shrink-0 touch-none overflow-visible shadow-2xl"
           style={{
-            aspectRatio: `${rotW} / ${rotH}`,
+            aspectRatio: `${dimensions.width} / ${dimensions.height}`,
             width: `min(100%, calc(100cqh * ${previewRatio}))`,
             maxWidth: "100%",
             maxHeight: "100%",
             touchAction: "none",
-            overscrollBehavior: "none",
           }}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerCancel}
+          onPointerMove={moveDrag}
+          onPointerUp={stopDrag}
+          onPointerCancel={stopDrag}
           onContextMenu={(event) => event.preventDefault()}
         >
-          {/* Rotated Image Display */}
           <div
-            className="absolute left-1/2 top-1/2 origin-center overflow-hidden transition-transform duration-200"
+            className="absolute left-1/2 top-1/2 origin-center overflow-hidden"
             style={{
               transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-              width: isQuarterTurn ? `${(rotH / rotW) * 100}%` : "100%",
-              height: isQuarterTurn ? `${(rotW / rotH) * 100}%` : "100%",
+              width: rotation % 180 !== 0 ? `${(dimensions.height / dimensions.width) * 100}%` : "100%",
+              height: rotation % 180 !== 0 ? `${(dimensions.width / dimensions.height) * 100}%` : "100%",
             }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={imgElement.src}
+              src={image.src}
               alt="Photo preview"
               className="pointer-events-none h-full w-full object-fill"
               draggable={false}
             />
           </div>
 
-          {/* Crop Overlay Mask */}
           <div
-            className="absolute inset-0 bg-black/60 pointer-events-none"
+            className="pointer-events-none absolute inset-0 bg-black/58"
             style={{
               clipPath: `polygon(
                 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%,
-                ${crop.x * 100}% ${crop.y * 100}%,
-                ${crop.x * 100}% ${(crop.y + crop.h) * 100}%,
-                ${(crop.x + crop.w) * 100}% ${(crop.y + crop.h) * 100}%,
-                ${(crop.x + crop.w) * 100}% ${crop.y * 100}%,
-                ${crop.x * 100}% ${crop.y * 100}%
+                ${corners.tl.x * 100}% ${corners.tl.y * 100}%,
+                ${corners.bl.x * 100}% ${corners.bl.y * 100}%,
+                ${corners.br.x * 100}% ${corners.br.y * 100}%,
+                ${corners.tr.x * 100}% ${corners.tr.y * 100}%,
+                ${corners.tl.x * 100}% ${corners.tl.y * 100}%
               )`,
             }}
           />
 
-          {/* Active Interactive Crop Box */}
-          <div
-            className="absolute cursor-move touch-none border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"
-            style={{
-              left: `${crop.x * 100}%`,
-              top: `${crop.y * 100}%`,
-              width: `${crop.w * 100}%`,
-              height: `${crop.h * 100}%`,
-            }}
-            onPointerDown={(e) => handlePointerDown(e, "move")}
+          <svg
+            className="absolute inset-0 h-full w-full overflow-visible"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
           >
-            {/* Grid lines */}
-            <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none">
-              <div className="border-r border-b border-white/25" />
-              <div className="border-r border-b border-white/25" />
-              <div className="border-b border-white/25" />
-              <div className="border-r border-b border-white/25" />
-              <div className="border-r border-b border-white/25" />
-              <div className="border-b border-white/25" />
-              <div className="border-r border-white/25" />
-              <div className="border-r border-white/25" />
-              <div />
-            </div>
+            <polygon
+              points={polygonPoints(corners)}
+              fill="transparent"
+              stroke="white"
+              strokeWidth="0.8"
+              vectorEffect="non-scaling-stroke"
+              className="cursor-move"
+              pointerEvents="all"
+              onPointerDown={(event) => startDrag(event, "move")}
+            />
+            <line x1={corners.tl.x * 100} y1={(corners.tl.y + (corners.bl.y - corners.tl.y) / 3) * 100} x2={corners.tr.x * 100} y2={(corners.tr.y + (corners.br.y - corners.tr.y) / 3) * 100} stroke="rgba(255,255,255,.28)" strokeWidth=".35" vectorEffect="non-scaling-stroke" />
+            <line x1={corners.bl.x * 100} y1={(corners.bl.y - (corners.bl.y - corners.tl.y) / 3) * 100} x2={corners.br.x * 100} y2={(corners.br.y - (corners.br.y - corners.tr.y) / 3) * 100} stroke="rgba(255,255,255,.28)" strokeWidth=".35" vectorEffect="non-scaling-stroke" />
+          </svg>
 
-            {/* Corner Resize Handles */}
-            <button
-              type="button"
-              aria-label="تغییر اندازه از گوشهٔ بالا چپ"
-              className="absolute -left-6 -top-6 grid h-12 w-12 cursor-nwse-resize touch-none place-items-center"
-              onPointerDown={(e) => handlePointerDown(e, "tl")}
-            >
-              <span className="h-5 w-5 rounded-full border-2 border-black/50 bg-white shadow-md" />
-            </button>
-            <button
-              type="button"
-              aria-label="تغییر اندازه از گوشهٔ بالا راست"
-              className="absolute -right-6 -top-6 grid h-12 w-12 cursor-nesw-resize touch-none place-items-center"
-              onPointerDown={(e) => handlePointerDown(e, "tr")}
-            >
-              <span className="h-5 w-5 rounded-full border-2 border-black/50 bg-white shadow-md" />
-            </button>
-            <button
-              type="button"
-              aria-label="تغییر اندازه از گوشهٔ پایین چپ"
-              className="absolute -bottom-6 -left-6 grid h-12 w-12 cursor-nesw-resize touch-none place-items-center"
-              onPointerDown={(e) => handlePointerDown(e, "bl")}
-            >
-              <span className="h-5 w-5 rounded-full border-2 border-black/50 bg-white shadow-md" />
-            </button>
-            <button
-              type="button"
-              aria-label="تغییر اندازه از گوشهٔ پایین راست"
-              className="absolute -bottom-6 -right-6 grid h-12 w-12 cursor-nwse-resize touch-none place-items-center"
-              onPointerDown={(e) => handlePointerDown(e, "br")}
-            >
-              <span className="h-5 w-5 rounded-full border-2 border-black/50 bg-white shadow-md" />
-            </button>
-          </div>
+          {handles.map(({ name, label }) => {
+            const point: PageCorner = corners[name];
+            return (
+              <button
+                key={name}
+                type="button"
+                aria-label={label}
+                className="absolute z-10 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 touch-none place-items-center"
+                style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}
+                onPointerDown={(event) => startDrag(event, name)}
+              >
+                <span className="h-5 w-5 rounded-full border-2 border-black/55 bg-white shadow-[0_2px_10px_rgba(0,0,0,.55)]" />
+              </button>
+            );
+          })}
         </div>
-        <p className="pointer-events-none absolute inset-x-3 bottom-1 text-center text-[11px] font-medium text-white/70">
-          کادر را جابه‌جا کنید و برای تغییر اندازه، گوشه‌ها را بکشید.
+
+        <div className="pointer-events-none absolute inset-x-3 top-1.5 flex justify-center">
+          <span className="flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-[11px] font-bold text-white/90 backdrop-blur">
+            {detecting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 text-accent-2" />}
+            {detecting ? "در حال تشخیص صفحه…" : status}
+          </span>
+        </div>
+        <p className="pointer-events-none absolute inset-x-3 bottom-1 text-center text-[11px] font-medium text-white/75">
+          چهار گوشهٔ صفحه را روی عکس بگذارید؛ کجی هنگام ذخیره صاف می‌شود.
         </p>
       </main>
 
-      {/* Control Bar: Rotation & Aspect ratio */}
-      <div className="flex shrink-0 flex-col gap-2 border-t border-white/10 bg-black/50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md sm:gap-3 sm:p-4">
-        <div className="flex items-center justify-center gap-2 sm:gap-3">
-          {/* Rotate counter clockwise */}
+      <div className="flex shrink-0 flex-col gap-2 border-t border-white/10 bg-black/55 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md sm:gap-3 sm:p-4">
+        <div className="flex items-center justify-center gap-2">
           <button
             type="button"
-            onClick={() => handleRotate(-90)}
-            className="flex min-h-12 items-center gap-2 rounded-xl bg-white/10 px-4 text-[13px] font-bold text-white transition active:scale-95"
+            onClick={() => rotate(-90)}
+            className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-[12px] font-bold transition active:scale-95"
             title={t.rotateCounterClockwise}
           >
             <RotateCcw className="h-4 w-4" />
-            <span>90° -</span>
+            <span>90° −</span>
           </button>
-
-          {/* Rotate clockwise */}
           <button
             type="button"
-            onClick={() => handleRotate(90)}
-            className="flex min-h-12 items-center gap-2 rounded-xl bg-white/10 px-4 text-[13px] font-bold text-white transition active:scale-95"
+            onClick={() => image && runDetection(image, rotation)}
+            disabled={detecting}
+            className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-[12px] font-bold transition active:scale-95 disabled:opacity-55"
+          >
+            <ScanLine className="h-4 w-4 text-accent-2" />
+            <span>تشخیص دوباره</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => rotate(90)}
+            className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-[12px] font-bold transition active:scale-95"
             title={t.rotateClockwise}
           >
             <RotateCw className="h-4 w-4" />
@@ -527,47 +520,28 @@ export function PhotoEditorModal({
           </button>
         </div>
 
-        {/* Aspect Ratio Chips */}
         <div className="flex items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => applyAspectRatio("free", rotation)}
-            aria-pressed={aspect === "free"}
-            className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
-              aspect === "free"
-                ? "bg-accent-2 text-white shadow-cta"
-                : "bg-white/10 text-white/80"
-            }`}
-          >
-            {t.aspectFree}
-          </button>
-          <button
-            type="button"
-            onClick={() => applyAspectRatio("1:1", rotation)}
-            aria-pressed={aspect === "1:1"}
-            className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
-              aspect === "1:1"
-                ? "bg-accent-2 text-white shadow-cta"
-                : "bg-white/10 text-white/80"
-            }`}
-          >
-            {t.aspectSquare}
-          </button>
-          <button
-            type="button"
-            onClick={() => applyAspectRatio("3:4", rotation)}
-            aria-pressed={aspect === "3:4"}
-            className={`min-h-12 rounded-pill px-3.5 text-[12px] font-bold transition ${
-              aspect === "3:4"
-                ? "bg-accent-2 text-white shadow-cta"
-                : "bg-white/10 text-white/80"
-            }`}
-          >
-            {t.aspectBook}
-          </button>
+          {([
+            ["free", t.aspectFree],
+            ["1:1", t.aspectSquare],
+            ["3:4", t.aspectBook],
+          ] as const).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setAspect(mode)}
+              aria-pressed={aspect === mode}
+              className={`min-h-11 rounded-pill px-3.5 text-[12px] font-bold transition ${
+                aspect === mode
+                  ? "bg-accent-2 text-white shadow-cta"
+                  : "bg-white/10 text-white/80"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        {/* Bottom Actions */}
         <div className="grid grid-cols-2 gap-2 sm:mt-1 sm:gap-3">
           <SecondaryButton
             onClick={onClose}
@@ -575,7 +549,7 @@ export function PhotoEditorModal({
           >
             {t.cancel}
           </SecondaryButton>
-          <CTAButton onClick={handleSave} loading={saving}>
+          <CTAButton onClick={save} loading={saving || detecting}>
             <Check className="h-5 w-5" />
             {t.applyEdit}
           </CTAButton>

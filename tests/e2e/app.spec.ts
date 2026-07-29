@@ -264,10 +264,19 @@ test.describe.serial("deployed storybook", () => {
     const photoEditor = page.getByRole("dialog", { name: "ویرایش عکس" });
     await expect(photoEditor).toBeVisible();
     await expect(
+      photoEditor.getByRole("button", { name: "گوشهٔ بالا چپ صفحه" }),
+    ).toBeVisible();
+    await expect(
+      photoEditor.getByRole("button", { name: "گوشهٔ پایین راست صفحه" }),
+    ).toBeVisible();
+    await expect(
+      photoEditor.getByRole("button", { name: "تشخیص دوباره" }),
+    ).toBeVisible();
+    await expect(
       photoEditor.getByRole("button", { name: "۳:۴ کتاب" }),
     ).toHaveAttribute("aria-pressed", "true");
     const topLeftHandle = photoEditor.getByRole("button", {
-      name: "تغییر اندازه از گوشهٔ بالا چپ",
+      name: "گوشهٔ بالا چپ صفحه",
     });
     const editorBox = await photoEditor.boundingBox();
     const handleBox = await topLeftHandle.boundingBox();
@@ -337,7 +346,7 @@ test.describe.serial("deployed storybook", () => {
     expect(createdBookResponse.status()).toBe(200);
     const createdBook = (await createdBookResponse.json()) as {
       id: string;
-      readings: Array<{ audioUrl: string }>;
+      readings: Array<{ id: string; audioUrl: string }>;
     };
     const savedAudio = await page.request.get(createdBook.readings[0].audioUrl);
     expect(savedAudio.status()).toBe(200);
@@ -348,7 +357,18 @@ test.describe.serial("deployed storybook", () => {
     }
     expect(peak).toBeGreaterThan(0.08);
 
-    await page.getByRole("button", { name: "بازگشت به قصه" }).click();
+    await page.goto(
+      `/parent/b/${createdBookId}/readings/${createdBook.readings[0].id}/trim`,
+    );
+    await expect(page.getByRole("heading", { name: "برش و بهبود صدا" })).toBeVisible();
+    await expect(page.getByLabel("تنظیم خودکار بلندی")).toBeChecked();
+    await expect(page.getByLabel("کاهش نویز پس‌زمینه")).toBeChecked();
+    await page.getByLabel("تقویت دستی فایل صوتی").fill("6");
+    await page.getByRole("button", { name: "ساخت پیش‌نمایش بهبودیافته" }).click();
+    await expect(page.locator("audio")).toBeVisible();
+    await page.getByRole("button", { name: "ذخیره" }).click();
+    await expect(page).toHaveURL(new RegExp(`/parent/b/${createdBookId}$`));
+
     await page.getByRole("button", { name: "حذف کتاب", exact: true }).click();
     const bookDialog = page.getByRole("alertdialog");
     await expect(bookDialog.getByText("حذف کتاب؟", { exact: true })).toBeVisible();

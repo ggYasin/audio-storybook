@@ -5,9 +5,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2, RotateCw } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { APP_VERSION } from "@/lib/app-meta";
-import { toFa } from "@/lib/persian";
-import { t } from "@/lib/strings";
 
 export type AppOrientation = "portrait" | "landscape";
 
@@ -91,15 +88,6 @@ export function Screen({
         )}
       >
         {children}
-        {mode === "parent" && (
-          <a
-            href="/parent/settings#app-changelog"
-            aria-label={`${t.versionLabel} ${toFa(APP_VERSION)}؛ ${t.changeLog}`}
-            className="parent-version-badge fa-num"
-          >
-            {t.versionLabel} {toFa(APP_VERSION)}
-          </a>
-        )}
         {controlVisible && (
           <button
             type="button"

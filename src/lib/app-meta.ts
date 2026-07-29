@@ -9,9 +9,19 @@ export type AppChange = {
  * Human-facing release metadata. Keep this version aligned with package.json and prepend a
  * changelog entry before every commit; AGENTS.md documents the repository commit contract.
  */
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";
 
 export const APP_CHANGELOG: readonly AppChange[] = [
+  {
+    version: "1.2.0",
+    date: "۱۴۰۵/۰۵/۰۷",
+    title: "اسکن بهتر صفحه و صدای خواناتر",
+    changes: [
+      "تشخیص خودکار صفحه، تنظیم چهار گوشه و صاف‌کردن کجی در همان ویرایشگر عکس",
+      "امکان تقویت بلندی و کاهش نویز برای خوانش‌های ذخیره‌شده",
+      "نمایش تاریخچهٔ تغییرات بدون نشان نسخهٔ مزاحم در صفحه‌های والدین",
+    ],
+  },
   {
     version: "1.1.0",
     date: "۱۴۰۵/۰۵/۰۷",

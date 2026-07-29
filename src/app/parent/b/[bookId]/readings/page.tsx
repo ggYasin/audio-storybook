@@ -11,7 +11,7 @@ import { formatDuration } from "@/lib/persian";
 import { t } from "@/lib/strings";
 import type { ReadingSummaryDTO } from "@/lib/types";
 
-/** B4 · Readings list. Reading rows + a chip row: زمان صفحه‌ها · برش صدا · حذف. */
+/** B4 · Readings list. Reading rows + a chip row: زمان صفحه‌ها · برش و بهبود صدا · حذف. */
 export default function ReadingsPage({ params }: { params: Promise<{ bookId: string }> }) {
   const { bookId } = use(params);
   const router = useRouter();
@@ -41,7 +41,7 @@ export default function ReadingsPage({ params }: { params: Promise<{ bookId: str
       />
       <Content className="mx-auto w-full max-w-[1120px] pb-10">
         <p className="mb-4 mt-2 text-[14px] leading-7 text-muted-2">
-          هر خوانش را پیش‌نمایش کنید؛ برش صدا و زمان صفحه‌ها برای ویرایش دقیق‌تر در دسترس‌اند.
+          هر خوانش را پیش‌نمایش کنید؛ برش، بهبود صدا و زمان صفحه‌ها برای ویرایش دقیق‌تر در دسترس‌اند.
         </p>
         {isLoading || !book ? (
           <Loading />
@@ -146,7 +146,7 @@ function ReadingRow({
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <ChipButton icon={<Clock className="h-4 w-4" />} label={t.pageTimes} onClick={onTimestamps} />
-        <ChipButton icon={<Scissors className="h-4 w-4" />} label={t.trimAudio} onClick={onTrim} />
+        <ChipButton icon={<Scissors className="h-4 w-4" />} label="برش و بهبود صدا" onClick={onTrim} />
         <ChipButton label={t.delete} onClick={onDelete} danger className="col-span-2 sm:col-span-1" />
       </div>
     </article>

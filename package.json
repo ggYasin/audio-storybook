@@ -1,12 +1,22 @@
 {
   "name": "storybook-audio-app",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.4",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma",
+      "sharp",
+      "unrs-resolver"
+    ]
+  },
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && NEXT_PRIVATE_WORKERS=1 NODE_OPTIONS='--max-old-space-size=4096' next build --webpack",
+    "build": "prisma generate && node scripts/copy-opencv.mjs && NEXT_PRIVATE_WORKERS=1 NODE_OPTIONS='--max-old-space-size=4096' next build --webpack",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
@@ -28,9 +38,11 @@
     "@prisma/config": "^7.9.0",
     "@serwist/next": "^9.5.12",
     "@tanstack/react-query": "^5.101.4",
+    "@techstark/opencv-js": "5.0.0-release.1",
     "clsx": "^2.1.1",
     "idb": "^8.0.3",
     "jose": "^6.2.4",
+    "jscanify": "1.4.3",
     "lucide-react": "^1.26.0",
     "nanoid": "^6.0.0",
     "next": "^16.2.11",
