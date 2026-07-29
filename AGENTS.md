@@ -105,3 +105,21 @@ pnpm typecheck     # Verify TypeScript types with 0 errors
 pnpm test          # Run unit tests
 pnpm build         # Verify Next.js production build (using Next 16 webpack builder)
 ```
+
+---
+
+## 5. App Version & Changelog Commit Contract
+
+Every commit created for this project **must** update the parent-visible app version and changelog.
+Before committing:
+
+1. Bump the semantic version in both `package.json` and `src/lib/app-meta.ts`.
+   - Patch: fixes, polish, tests, documentation, or maintenance.
+   - Minor: backward-compatible user-facing features.
+   - Major: incompatible product or data-contract changes.
+2. Prepend a concise Persian entry to `APP_CHANGELOG` in `src/lib/app-meta.ts`.
+   Describe only parent/user-visible outcomes; keep the changelog short.
+3. Confirm the newest changelog entry uses the same version as `APP_VERSION`.
+4. Run `pnpm test` so the version-consistency test catches drift before the commit.
+
+Do not create a commit whose only source change omits this version/changelog update.

@@ -114,7 +114,8 @@ export const t = {
   confirmNewPassword: "تکرار رمز عبور جدید",
   passwordChanged: "رمز عبور با موفقیت تغییر کرد.",
   passwordHint: "برای امنیت بیشتر، از دست‌کم ۱۲ نویسه استفاده کنید.",
-  version: "نسخهٔ ۱٫۰",
+  versionLabel: "نسخه",
+  changeLog: "تغییرات برنامه",
 
   // Auth
   signIn: "ورود",

@@ -8,6 +8,8 @@ import { apiJson } from "@/lib/client";
 import { clearPrivateOfflineData } from "@/lib/offlineStore";
 import { t } from "@/lib/strings";
 import { Banner, TextField } from "@/components/forms";
+import { APP_CHANGELOG, APP_VERSION } from "@/lib/app-meta";
+import { toFa } from "@/lib/persian";
 
 /** B8 · Settings. Account/sign-out rows; app version pinned at the bottom. */
 export default function SettingsPage() {
@@ -145,6 +147,50 @@ export default function SettingsPage() {
             </div>
           </form>
         )}
+
+        <section
+          id="app-changelog"
+          aria-labelledby="app-changelog-title"
+          className="mt-6 scroll-mt-4 rounded-[22px] bg-surface p-5 shadow-soft"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="app-changelog-title" className="text-[18px] font-bold text-ink">
+                {t.changeLog}
+              </h2>
+              <p className="fa-num mt-1 text-[13px] font-bold text-muted-2">
+                {t.versionLabel} {toFa(APP_VERSION)}
+              </p>
+            </div>
+            <span className="rounded-full bg-fill-2 px-3 py-1 text-[12px] font-bold text-tag-text">
+              آخرین به‌روزرسانی
+            </span>
+          </div>
+
+          <div className="mt-5 grid gap-5">
+            {APP_CHANGELOG.map((release, index) => (
+              <article
+                key={release.version}
+                className={index === 0 ? undefined : "border-t border-hairline pt-5"}
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-[15px] font-bold text-ink">{release.title}</h3>
+                  <p className="fa-num text-[12px] text-muted-2">
+                    {t.versionLabel} {toFa(release.version)} · {release.date}
+                  </p>
+                </div>
+                <ul className="mt-3 grid gap-2 text-[13px] leading-6 text-muted-2">
+                  {release.changes.map((change) => (
+                    <li key={change} className="flex gap-2">
+                      <span className="mt-[0.6rem] h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                      <span>{change}</span>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        </section>
       </Content>
 
 
