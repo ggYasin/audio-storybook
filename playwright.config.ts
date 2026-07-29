@@ -32,5 +32,9 @@ export default defineConfig({
       // Keep iPad dimensions/touch behavior while using the same locally available engine.
       use: { ...devices["iPad Pro 11 landscape"], browserName: "chromium" },
     },
+    {
+      name: "chromium-mobile-landscape",
+      use: { ...devices["Pixel 7 landscape"], browserName: "chromium" },
+    },
   ],
 });

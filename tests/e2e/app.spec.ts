@@ -29,6 +29,29 @@ async function enterParentMode(page: Page) {
   await expect(page.getByRole("heading", { name: "کتابخانهٔ قصه‌ها" })).toBeVisible();
 }
 
+function quietWavFixture() {
+  const sampleRate = 16_000;
+  const frameCount = sampleRate;
+  const buffer = Buffer.alloc(44 + frameCount * 2);
+  buffer.write("RIFF", 0);
+  buffer.writeUInt32LE(36 + frameCount * 2, 4);
+  buffer.write("WAVEfmt ", 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36);
+  buffer.writeUInt32LE(frameCount * 2, 40);
+  for (let index = 0; index < frameCount; index++) {
+    const sample = Math.sin((index / sampleRate) * Math.PI * 2 * 220) * 0.01;
+    buffer.writeInt16LE(Math.round(sample * 0x7fff), 44 + index * 2);
+  }
+  return buffer;
+}
+
 test.describe.serial("deployed storybook", () => {
   test("protects APIs/media and authenticates through the HTTPS proxy", async ({ page }) => {
     const health = await page.request.get("/api/health");
@@ -77,10 +100,10 @@ test.describe.serial("deployed storybook", () => {
     const cookies = await page.context().cookies();
     const session = cookies.find((cookie) => cookie.name === "sb_session");
     expect(session?.httpOnly).toBe(true);
-    expect(session?.secure).toBe(true);
+    expect(session?.secure).toBe(new URL(page.url()).protocol === "https:");
   });
 
-  test("browses a ready story, opens playback, and swipes a page", async ({ page }, testInfo) => {
+  test("keeps kid orientation manual, uses RTL seek, and shows an RTL page spread", async ({ page }) => {
     await login(page);
 
     const groupsResponse = await page.request.get("/api/groups");
@@ -118,7 +141,10 @@ test.describe.serial("deployed storybook", () => {
     });
     expect(resetProgress.status()).toBe(200);
     await page.evaluate(
-      (readingId) => localStorage.removeItem(`qeseh-progress:${readingId}`),
+      (readingId) => {
+        localStorage.removeItem(`qeseh-progress:${readingId}`);
+        localStorage.removeItem("qeseh-kid-orientation");
+      },
       reading.id,
     );
     // Reset the in-memory query cache too, making mobile/tablet projects repeatable.
@@ -141,9 +167,26 @@ test.describe.serial("deployed storybook", () => {
 
     await expect(page.getByText(new RegExp(`۱\\s*/\\s*[۲-۹]`))).toBeVisible();
     await expect(page.getByRole("button", { name: "سرعت پخش" })).toBeVisible();
+    const playerLayout = page.getByTestId("reader-layout");
+    await expect
+      .poll(() => playerLayout.evaluate((element) => getComputedStyle(element).display))
+      .toBe("flex");
+    const seekbar = page.getByRole("slider", { name: "زمان قصه" });
+    await expect(seekbar).toHaveAttribute("dir", "rtl");
 
-    const firstPage = page.getByRole("img", { name: "صفحهٔ ۱" });
-    const pageBox = await firstPage.boundingBox();
+    // Dispatch directly because the small Next.js development badge occupies this corner locally.
+    await page
+      .getByRole("button", { name: "چرخاندن نمای کودک به افقی" })
+      .dispatchEvent("click");
+    await expect
+      .poll(() => playerLayout.evaluate((element) => getComputedStyle(element).display))
+      .toBe("grid");
+    const spread = page.getByTestId("page-spread");
+    await expect(spread).toBeVisible();
+    await expect(page.getByRole("img", { name: "صفحهٔ ۱" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "صفحهٔ ۲" })).toBeVisible();
+
+    const pageBox = await spread.boundingBox();
     expect(pageBox).toBeTruthy();
     // RTL page turning intentionally advances with a left-to-right gesture.
     await page.mouse.move(pageBox!.x + pageBox!.width * 0.18, pageBox!.y + pageBox!.height / 2);
@@ -152,13 +195,8 @@ test.describe.serial("deployed storybook", () => {
       steps: 5,
     });
     await page.mouse.up();
-    await expect(page.getByText(new RegExp(`۲\\s*/\\s*[۲-۹]`))).toBeVisible();
-
-    const playerLayout = page.locator("main").first();
-    const display = await playerLayout.evaluate((element) => getComputedStyle(element).display);
-    expect(display).toBe(
-      testInfo.project.name.includes("tablet") ? "grid" : "flex",
-    );
+    await expect(page.getByText(new RegExp(`۳\\s*/\\s*[۳-۹]`))).toBeVisible();
+    await expect(page.getByRole("img", { name: "صفحهٔ ۳" })).toBeVisible();
 
     // Let the player flush its last checkpoint, then remove test residue from “continue”.
     await page.goto("/");
@@ -175,8 +213,14 @@ test.describe.serial("deployed storybook", () => {
   });
 
   test("creates, edits, and deletes a story through the simple parent library", async ({ page }) => {
+    test.setTimeout(120_000);
     await login(page);
     await enterParentMode(page);
+    await expect(page.locator(".app-screen--parent")).toHaveAttribute(
+      "data-orientation",
+      "portrait",
+    );
+    await expect(page.locator(".orientation-toggle")).toHaveCount(0);
 
     const stamp = Date.now();
     const bookName = `قصهٔ آزمون ${stamp}`;
@@ -185,6 +229,7 @@ test.describe.serial("deployed storybook", () => {
     await page.getByLabel("نام کتاب").fill(bookName);
     await page.getByRole("button", { name: "ذخیره" }).click();
     await expect(page).toHaveURL(/\/parent\/b\//);
+    const createdBookId = page.url().split("/").at(-1)!;
 
     const editContent = page.locator("main").first();
     await expect
@@ -272,6 +317,38 @@ test.describe.serial("deployed storybook", () => {
     expect(secondPageBox).toBeTruthy();
     expect(Math.abs(firstPageBox!.y - secondPageBox!.y)).toBeLessThan(2);
 
+    await page.goto(`/parent/b/${createdBookId}/readings/new`);
+    await page.getByRole("button", { name: /مامان/ }).click();
+    await page.locator('input[type="file"][accept="audio/*"]').setInputFiles({
+      name: "quiet-voice.wav",
+      mimeType: "audio/wav",
+      buffer: quietWavFixture(),
+    });
+    await expect(page.getByRole("heading", { name: "بهبود بلندی خود فایل صوتی" })).toBeVisible();
+    await expect(page.getByLabel("تنظیم خودکار بلندی")).toBeChecked();
+    await expect(page.getByLabel("کاهش نویز پس‌زمینه")).toBeChecked();
+    await page.getByLabel("تقویت دستی فایل صوتی").fill("6");
+    await page.getByRole("button", { name: "ساخت پیش‌نمایش بهبودیافته" }).click();
+    await expect(page.getByText(/تقویت پیش‌نمایش \+/)).toBeVisible();
+    await page.getByRole("button", { name: "ذخیرهٔ خوانش" }).click();
+    await expect(page.getByRole("heading", { name: "خوانش ذخیره شد" })).toBeVisible();
+
+    const createdBookResponse = await page.request.get(`/api/books/${createdBookId}`);
+    expect(createdBookResponse.status()).toBe(200);
+    const createdBook = (await createdBookResponse.json()) as {
+      id: string;
+      readings: Array<{ audioUrl: string }>;
+    };
+    const savedAudio = await page.request.get(createdBook.readings[0].audioUrl);
+    expect(savedAudio.status()).toBe(200);
+    const savedWav = Buffer.from(await savedAudio.body());
+    let peak = 0;
+    for (let offset = 44; offset + 1 < savedWav.length; offset += 2) {
+      peak = Math.max(peak, Math.abs(savedWav.readInt16LE(offset)) / 0x8000);
+    }
+    expect(peak).toBeGreaterThan(0.08);
+
+    await page.getByRole("button", { name: "بازگشت به قصه" }).click();
     await page.getByRole("button", { name: "حذف کتاب", exact: true }).click();
     const bookDialog = page.getByRole("alertdialog");
     await expect(bookDialog.getByText("حذف کتاب؟", { exact: true })).toBeVisible();

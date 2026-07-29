@@ -143,6 +143,10 @@ export default function BookEditPage({ params }: { params: Promise<{ bookId: str
                   <p className="mt-1 text-[12px] leading-6 text-muted sm:text-[13px]">
                     برای جابه‌جایی، دستگیرهٔ هر صفحه را بکشید یا از دکمه‌های کنار آن استفاده کنید.
                   </p>
+                  <p className="mt-1 text-[12px] leading-6 text-accent-2">
+                    در نمای افقی کودک، صفحه‌های ۱ و ۲، سپس ۳ و ۴ کنار هم مثل یک کتاب باز
+                    نمایش داده می‌شوند؛ تصویرهای دنباله‌دار را در همین جفت‌ها قرار دهید.
+                  </p>
                 </div>
                 <button
                   type="button"

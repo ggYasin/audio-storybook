@@ -1,9 +1,15 @@
 "use client";
 
-import { use } from "react";
+import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Sparkles } from "lucide-react";
-import { Screen, Content, BackButton, Loading } from "@/components/ui";
+import {
+  Screen,
+  Content,
+  BackButton,
+  Loading,
+  type AppOrientation,
+} from "@/components/ui";
 import { EmptyState } from "@/components/overlays";
 import { BookCover } from "@/components/BookCover";
 import { useGroupWithBooks } from "@/lib/hooks";
@@ -15,10 +21,16 @@ export default function BookshelfPage({ params }: { params: Promise<{ groupId: s
   const { groupId } = use(params);
   const router = useRouter();
   const { data, isLoading } = useGroupWithBooks(groupId);
+  const [orientation, setOrientation] = useState<AppOrientation>("portrait");
+  const landscape = orientation === "landscape";
   const books = data?.books.filter((book) => book.pageCount > 0 && book.readingCount > 0) ?? [];
 
   return (
-    <Screen mode="child">
+    <Screen
+      mode="child"
+      orientation={orientation}
+      onOrientationChange={setOrientation}
+    >
       <header className="relative overflow-hidden">
         <div
           className="absolute inset-0 opacity-95"
@@ -29,7 +41,11 @@ export default function BookshelfPage({ params }: { params: Promise<{ groupId: s
           className="absolute -left-14 -top-20 h-52 w-52 rounded-full bg-white/15"
           aria-hidden="true"
         />
-        <div className="relative mx-auto flex min-h-[116px] w-full max-w-[1280px] items-center gap-3 px-4 pb-7 pt-4 sm:px-6 md:min-h-[150px] md:px-8 md:pb-9">
+        <div className={`relative mx-auto flex w-full max-w-[1280px] items-center gap-3 px-4 sm:px-6 md:px-8 ${
+          landscape
+            ? "min-h-20 pb-4 pt-2 md:min-h-20! md:pb-4"
+            : "min-h-[116px] pb-7 pt-4 md:min-h-[150px] md:pb-9"
+        }`}>
           <BackButton href="/" />
           <div className="min-w-0 flex-1">
             <div className="mb-1 flex items-center gap-1.5 text-white/75">
@@ -68,7 +84,12 @@ export default function BookshelfPage({ params }: { params: Promise<{ groupId: s
               <p className="mb-5 px-1 text-sm font-medium text-muted-2 md:mb-7 md:text-base">
                 یک کتاب بردار و قصه را شروع کن
               </p>
-              <div className="grid grid-cols-2 gap-x-5 gap-y-8 min-[540px]:grid-cols-3 sm:gap-x-8 sm:gap-y-10 md:grid-cols-4 lg:gap-x-10 xl:grid-cols-5">
+              <div
+                className={`grid ${landscape ? "gap-x-5 gap-y-4" : "gap-x-5 gap-y-8 sm:gap-x-8 sm:gap-y-10 lg:gap-x-10"}`}
+                style={{
+                  gridTemplateColumns: `repeat(${landscape ? 5 : 2}, minmax(0, 1fr))`,
+                }}
+              >
                 {books.map((book) => (
                   <div key={book.id} className="group flex min-w-0 flex-col items-center">
                     <BookCover

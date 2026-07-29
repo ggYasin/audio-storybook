@@ -12,7 +12,15 @@ import {
   Sparkles,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { Screen, Loading, Avatar, BackButton, CTAButton, SecondaryButton } from "@/components/ui";
+import {
+  Screen,
+  Loading,
+  Avatar,
+  BackButton,
+  CTAButton,
+  SecondaryButton,
+  type AppOrientation,
+} from "@/components/ui";
 import {
   useBook,
   useContinueStory,
@@ -74,6 +82,7 @@ export default function PlayerPage({
   const [speed, setSpeed] = useState(1);
   const [pageIndex, setPageIndex] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [orientation, setOrientation] = useState<AppOrientation>("portrait");
 
   const saveServerProgress = useCallback(
     (input: PlaybackProgressInput) => {
@@ -424,11 +433,18 @@ export default function PlayerPage({
     );
   }
 
-  const currentPage = pages[pageIndex];
   const resolvedDuration = duration || reading.durationSec;
+  const spreadMode = orientation === "landscape";
+  const spreadStart = spreadMode ? pageIndex - (pageIndex % 2) : pageIndex;
+  const pageStep = spreadMode ? 2 : 1;
 
   return (
-    <Screen mode="dark" className="max-h-[100dvh] overflow-hidden">
+    <Screen
+      mode="dark"
+      orientation={orientation}
+      onOrientationChange={setOrientation}
+      className="max-h-[100dvh] overflow-hidden"
+    >
       <audio
         ref={audioRef}
         src={reading.audioUrl}
@@ -465,7 +481,14 @@ export default function PlayerPage({
         <FinishedView onReplay={replay} onOtherBooks={() => router.push(`/g/${book.groupId}`)} />
       ) : (
         <>
-          <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-3 pb-2 pt-3 sm:px-5 md:px-7 md:pt-5">
+          <header
+            className={clsx(
+              "mx-auto flex w-full max-w-[1440px] items-center justify-between",
+              spreadMode
+                ? "min-h-14 px-3 py-1"
+                : "px-3 pb-2 pt-3 sm:px-5 md:px-7 md:pt-5",
+            )}
+          >
             <BackButton
               href={book.readings.length === 1 ? `/g/${book.groupId}` : `/b/${bookId}`}
             />
@@ -480,16 +503,27 @@ export default function PlayerPage({
                 {totalPages > 0 ? formatPageCounter(pageIndex + 1, totalPages) : "—"}
               </span>
             </div>
-            <Avatar src={reading.readerPhotoUrl} name={reading.readerName} size={44} />
+            <div className={clsx(spreadMode && "scale-90")}>
+              <Avatar src={reading.readerPhotoUrl} name={reading.readerName} size={44} />
+            </div>
           </header>
 
-          <main className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col min-[1024px]:landscape:grid min-[1024px]:landscape:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
+          <main
+            className={clsx(
+              "mx-auto min-h-0 w-full max-w-[1440px] flex-1",
+              spreadMode
+                ? "grid grid-cols-[minmax(0,1fr)_minmax(210px,34%)]"
+                : "flex flex-col",
+            )}
+            data-testid="reader-layout"
+          >
             <PageStage
-              page={currentPage}
+              pages={pages}
               pageIndex={pageIndex}
               totalPages={totalPages}
-              onPrevious={() => goToPage(pageIndex - 1)}
-              onNext={() => goToPage(pageIndex + 1)}
+              spreadMode={spreadMode}
+              onPrevious={() => goToPage(spreadStart - pageStep)}
+              onNext={() => goToPage(spreadStart + pageStep)}
             />
 
             <PlayerControls
@@ -502,12 +536,14 @@ export default function PlayerPage({
               speed={speed}
               pageIndex={pageIndex}
               totalPages={totalPages}
+              spreadMode={spreadMode}
+              spreadStart={spreadStart}
               onSeek={seek}
               onSeekCommit={(value) => seek(value, true)}
               onTogglePlay={togglePlay}
               onSelectSpeed={selectSpeed}
-              onPrevious={() => goToPage(pageIndex - 1)}
-              onNext={() => goToPage(pageIndex + 1)}
+              onPrevious={() => goToPage(spreadStart - pageStep)}
+              onNext={() => goToPage(spreadStart + pageStep)}
               onPageSelect={goToPage}
             />
           </main>
@@ -518,15 +554,17 @@ export default function PlayerPage({
 }
 
 function PageStage({
-  page,
+  pages,
   pageIndex,
   totalPages,
+  spreadMode,
   onPrevious,
   onNext,
 }: {
-  page: { id: string; imageUrl: string } | undefined;
+  pages: Array<{ id: string; imageUrl: string }>;
   pageIndex: number;
   totalPages: number;
+  spreadMode: boolean;
   onPrevious: () => void;
   onNext: () => void;
 }) {
@@ -551,14 +589,37 @@ function PageStage({
     if (dx < 0 && pageIndex > 0) onPrevious();
   };
 
+  const spreadStart = pageIndex - (pageIndex % 2);
+  const visiblePages = spreadMode
+    ? pages.slice(spreadStart, spreadStart + 2)
+    : pages.slice(pageIndex, pageIndex + 1);
+  const pageLabel =
+    spreadMode && visiblePages.length > 1
+      ? `صفحه‌های ${toFa(spreadStart + 1)} و ${toFa(spreadStart + 2)} از ${toFa(totalPages)}`
+      : totalPages > 0
+        ? t.pageXofY(toFa(pageIndex + 1), toFa(totalPages))
+        : t.pages;
+
   return (
-    <section className="relative flex min-h-[240px] flex-1 items-center justify-center px-3 py-2 sm:min-h-[320px] sm:px-5 md:px-8 md:py-4 min-[1024px]:landscape:min-h-0 min-[1024px]:landscape:px-6">
+    <section
+      className={clsx(
+        "relative flex min-h-0 flex-1 items-center justify-center",
+        spreadMode
+          ? "px-2 py-1"
+          : "min-h-[240px] px-3 py-2 sm:min-h-[320px] sm:px-5 md:px-8 md:py-4",
+      )}
+    >
       <div
         className="pointer-events-none absolute inset-4 rounded-[32px] bg-[radial-gradient(circle_at_50%_45%,rgba(255,255,255,0.10),transparent_68%)]"
         aria-hidden="true"
       />
       <div
-        className="relative h-full w-full overflow-hidden rounded-[22px] bg-black/10 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.75)] outline-none focus-visible:ring-4 focus-visible:ring-accent/70 sm:rounded-[28px]"
+        className={clsx(
+          "relative h-full w-full overflow-hidden bg-black/10 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.75)] outline-none focus-visible:ring-4 focus-visible:ring-accent/70",
+          spreadMode
+            ? "grid grid-cols-2 rounded-[18px]"
+            : "rounded-[22px] sm:rounded-[28px]",
+        )}
         style={{ touchAction: "pan-y pinch-zoom" }}
         onPointerDown={(event) => {
           if (!event.isPrimary || event.button !== 0) return;
@@ -574,27 +635,38 @@ function PageStage({
         onPointerCancel={() => {
           pointerStart.current = null;
         }}
-        aria-label={totalPages > 0 ? t.pageXofY(toFa(pageIndex + 1), toFa(totalPages)) : t.pages}
+        aria-label={pageLabel}
+        data-testid={spreadMode ? "page-spread" : "single-page"}
       >
-        {page ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            key={page.id}
-            src={page.imageUrl}
-            alt={t.pageLabel(toFa(pageIndex + 1))}
-            className="h-full w-full select-none object-contain motion-safe:transition-opacity motion-safe:duration-200"
-            draggable={false}
-            onDragStart={(event) => event.preventDefault()}
-          />
+        {visiblePages.length > 0 ? (
+          visiblePages.map((page, visibleIndex) => {
+            const actualIndex = spreadMode ? spreadStart + visibleIndex : pageIndex;
+            return (
+              <div
+                key={page.id}
+                className={clsx(
+                  "relative min-h-0 min-w-0 overflow-hidden",
+                  spreadMode && visibleIndex === 0 && "border-l border-white/15",
+                )}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={page.imageUrl}
+                  alt={t.pageLabel(toFa(actualIndex + 1))}
+                  className="h-full w-full select-none object-contain motion-safe:transition-opacity motion-safe:duration-200"
+                  draggable={false}
+                  onDragStart={(event) => event.preventDefault()}
+                />
+                <span className="fa-num pointer-events-none absolute bottom-2 right-2 rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
+                  {t.pageLabel(toFa(actualIndex + 1))}
+                </span>
+              </div>
+            );
+          })
         ) : (
           <div className="grid h-full min-h-[260px] place-items-center text-white/60">
             <BookOpen className="h-12 w-12" aria-hidden="true" />
           </div>
-        )}
-        {page && (
-          <span className="fa-num pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/50 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm md:bottom-4 md:right-4 md:text-sm">
-            {t.pageLabel(toFa(pageIndex + 1))}
-          </span>
         )}
       </div>
     </section>
@@ -611,6 +683,8 @@ function PlayerControls({
   speed,
   pageIndex,
   totalPages,
+  spreadMode,
+  spreadStart,
   onSeek,
   onSeekCommit,
   onTogglePlay,
@@ -628,6 +702,8 @@ function PlayerControls({
   speed: number;
   pageIndex: number;
   totalPages: number;
+  spreadMode: boolean;
+  spreadStart: number;
   onSeek: (value: number) => void;
   onSeekCommit: (value: number) => void;
   onTogglePlay: () => void;
@@ -642,8 +718,15 @@ function PlayerControls({
   const progressPercent = (safeCurrentTime / safeDuration) * 100;
 
   return (
-    <aside className="shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:px-7 sm:pt-2 md:px-9 min-[1024px]:landscape:flex min-[1024px]:landscape:min-h-0 min-[1024px]:landscape:flex-col min-[1024px]:landscape:justify-center min-[1024px]:landscape:border-r min-[1024px]:landscape:border-white/10 min-[1024px]:landscape:bg-black/5 min-[1024px]:landscape:px-7 min-[1024px]:landscape:pb-6">
-      <div className="mb-6 hidden items-center gap-3 min-[1024px]:landscape:flex">
+    <aside
+      className={clsx(
+        "shrink-0",
+        spreadMode
+          ? "flex min-h-0 flex-col justify-center overflow-y-auto border-r border-white/10 bg-black/5 px-3 pb-2 pt-1"
+          : "px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:px-7 sm:pt-2 md:px-9",
+      )}
+    >
+      <div className={clsx("items-center gap-3", spreadMode ? "mb-2 hidden min-[760px]:flex" : "hidden")}>
         <Avatar src={readerPhotoUrl} name={readerName} size={56} />
         <div className="min-w-0">
           <h1 className="truncate font-display text-xl font-extrabold text-white">{bookName}</h1>
@@ -657,7 +740,7 @@ function PlayerControls({
         onPageSelect={onPageSelect}
       />
 
-      <div className="ltr mt-3 flex items-center gap-2.5 sm:gap-3">
+      <div className={clsx("mt-2 flex items-center gap-2", !spreadMode && "sm:mt-3 sm:gap-3")}>
         <span className="fa-num w-10 shrink-0 text-xs font-bold text-white/75 sm:w-11 sm:text-[13px]">
           {formatDuration(currentTime)}
         </span>
@@ -673,10 +756,11 @@ function PlayerControls({
           onBlur={(event) => onSeekCommit(Number(event.currentTarget.value))}
           aria-label="زمان قصه"
           aria-valuetext={`${formatDuration(currentTime)} از ${formatDuration(duration)}`}
-          className="seek flex-1 cursor-pointer"
+          className="seek seek--rtl flex-1 cursor-pointer"
+          dir="rtl"
           style={{
             height: "44px",
-            background: `linear-gradient(to right, var(--color-accent-2) ${progressPercent}%, rgba(255,255,255,0.2) ${progressPercent}%) center / 100% 6px no-repeat`,
+            background: `linear-gradient(to left, var(--color-accent-2) ${progressPercent}%, rgba(255,255,255,0.2) ${progressPercent}%) center / 100% 6px no-repeat`,
           }}
         />
         <span className="fa-num w-10 shrink-0 text-left text-xs font-bold text-white/75 sm:w-11 sm:text-[13px]">
@@ -684,13 +768,16 @@ function PlayerControls({
         </span>
       </div>
 
-      <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:mt-4">
+      <div className={clsx("grid grid-cols-[1fr_auto_1fr] items-center gap-2", spreadMode ? "mt-1" : "mt-3 sm:mt-4 sm:gap-3")}>
         <button
           type="button"
           onClick={onPrevious}
-          disabled={pageIndex <= 0}
+          disabled={(spreadMode ? spreadStart : pageIndex) <= 0}
           aria-label="صفحهٔ قبل"
-          className="justify-self-end grid h-12 w-12 place-items-center rounded-full bg-white/12 text-white transition-transform active:scale-95 disabled:opacity-25 sm:h-14 sm:w-14"
+          className={clsx(
+            "justify-self-end grid place-items-center rounded-full bg-white/12 text-white transition-transform active:scale-95 disabled:opacity-25",
+            spreadMode ? "h-10 w-10" : "h-12 w-12 sm:h-14 sm:w-14",
+          )}
         >
           <ChevronRight className="h-7 w-7" strokeWidth={2.5} />
         </button>
@@ -698,7 +785,10 @@ function PlayerControls({
         <button
           type="button"
           onClick={onTogglePlay}
-          className="hcta grid h-[68px] w-[68px] place-items-center rounded-full transition-transform active:scale-95 sm:h-[76px] sm:w-[76px]"
+          className={clsx(
+            "hcta grid place-items-center rounded-full transition-transform active:scale-95",
+            spreadMode ? "h-14 w-14" : "h-[68px] w-[68px] sm:h-[76px] sm:w-[76px]",
+          )}
           aria-label={playing ? t.pause : t.start}
           aria-pressed={playing}
         >
@@ -712,15 +802,18 @@ function PlayerControls({
         <button
           type="button"
           onClick={onNext}
-          disabled={pageIndex >= totalPages - 1}
+          disabled={(spreadMode ? spreadStart + 2 : pageIndex + 1) >= totalPages}
           aria-label="صفحهٔ بعد"
-          className="justify-self-start grid h-12 w-12 place-items-center rounded-full bg-white/12 text-white transition-transform active:scale-95 disabled:opacity-25 sm:h-14 sm:w-14"
+          className={clsx(
+            "justify-self-start grid place-items-center rounded-full bg-white/12 text-white transition-transform active:scale-95 disabled:opacity-25",
+            spreadMode ? "h-10 w-10" : "h-12 w-12 sm:h-14 sm:w-14",
+          )}
         >
           <ChevronLeft className="h-7 w-7" strokeWidth={2.5} />
         </button>
       </div>
 
-      <div className="relative mt-3 flex justify-center">
+      <div className={clsx("relative flex justify-center", spreadMode ? "mt-1" : "mt-3")}>
         <button
           type="button"
           onClick={() => setSpeedOpen((open) => !open)}
@@ -766,7 +859,7 @@ function PlayerControls({
         )}
       </div>
 
-      <p className="mt-2 text-center text-[11px] text-white/35 sm:text-xs min-[1024px]:landscape:mt-4">
+      <p className={clsx("text-center text-[11px] text-white/35 sm:text-xs", spreadMode ? "mt-1" : "mt-2")}>
         {t.swipeToTurn}
       </p>
     </aside>

@@ -29,7 +29,7 @@ export default function LoginPage() {
   };
 
   return (
-    <Screen>
+    <Screen showOrientationControl={false}>
       <Content className="grid place-items-center">
         <form onSubmit={submit} className="w-full max-w-[360px]">
           <div className="mb-8 text-center">

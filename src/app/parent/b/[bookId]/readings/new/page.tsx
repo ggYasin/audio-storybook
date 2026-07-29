@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
@@ -11,6 +11,8 @@ import {
   Plus,
   Scissors,
   SlidersHorizontal,
+  Sparkles,
+  Volume2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Screen, Content, Header, BackButton, Loading, Avatar, CTAButton } from "@/components/ui";
@@ -21,7 +23,12 @@ import { TrimEditor } from "@/components/TrimEditor";
 import { TimestampEditor } from "@/components/TimestampEditor";
 import { ReaderFormSheet } from "@/components/ReaderFormSheet";
 import { useBook, useReaders, useCreateReader, useCreateReading } from "@/lib/hooks";
-import { decodeAudio, trimToWav } from "@/lib/audio";
+import {
+  analyzePcm,
+  decodeAudio,
+  enhancedTrimToWav,
+  type AudioEnhancementOptions,
+} from "@/lib/audio";
 import { shiftSyncPoints } from "@/lib/sync";
 import { uploadAudioInChunks } from "@/lib/media-upload";
 import { toFa } from "@/lib/persian";
@@ -30,6 +37,11 @@ import type { ReaderDTO, SyncPointDTO } from "@/lib/types";
 
 type Mode = "record" | "import";
 type AdvancedTool = "trim" | "timestamps";
+const DEFAULT_ENHANCEMENT: AudioEnhancementOptions = {
+  autoNormalize: true,
+  noiseReduction: true,
+  manualGainDb: 0,
+};
 
 /**
  * Three-stage reading flow:
@@ -58,6 +70,10 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [enhancement, setEnhancement] =
+    useState<AudioEnhancementOptions>(DEFAULT_ENHANCEMENT);
+  const [enhancementBusy, setEnhancementBusy] = useState(false);
+  const [previewGainDb, setPreviewGainDb] = useState(0);
   const importRef = useRef<HTMLInputElement>(null);
   const syncTimelineStartRef = useRef(0);
 
@@ -71,6 +87,15 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
   }, []);
 
   const pages = book?.pages ?? [];
+  const currentAnalysis = useMemo(() => {
+    if (!buffer) return null;
+    const startFrame = Math.max(0, Math.floor(trim.start * buffer.sampleRate));
+    const endFrame = Math.min(buffer.length, Math.floor(trim.end * buffer.sampleRate));
+    return analyzePcm(
+      buffer.getChannelData(0).subarray(startFrame, endFrame),
+      buffer.sampleRate,
+    );
+  }, [buffer, trim.end, trim.start]);
 
   const replaceTrimmedUrl = (blob: Blob) => {
     if (trimmedUrlRef.current) URL.revokeObjectURL(trimmedUrlRef.current);
@@ -98,7 +123,10 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
             }))
           : sync;
       setTrim({ start: 0, end: buf.duration });
-      replaceTrimmedUrl(blob);
+      const enhanced = enhancedTrimToWav(buf, 0, buf.duration, DEFAULT_ENHANCEMENT);
+      replaceTrimmedUrl(enhanced.blob);
+      setEnhancement(DEFAULT_ENHANCEMENT);
+      setPreviewGainDb(enhanced.appliedGainDb);
       setFinalSync(shiftSyncPoints(preparedSync, 0, buf.duration, pages.length));
       syncTimelineStartRef.current = 0;
       setAdvancedOpen(false);
@@ -117,17 +145,34 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
 
   const applyTrim = () => {
     if (!buffer) return;
-    const blob = trimToWav(buffer, trim.start, trim.end);
+    const enhanced = enhancedTrimToWav(buffer, trim.start, trim.end, enhancement);
     const shifted = shiftSyncPoints(
       finalSync,
       trim.start - syncTimelineStartRef.current,
       trim.end - trim.start,
       pages.length,
     );
-    replaceTrimmedUrl(blob);
+    replaceTrimmedUrl(enhanced.blob);
+    setPreviewGainDb(enhanced.appliedGainDb);
     setFinalSync(shifted);
     syncTimelineStartRef.current = trim.start;
     setAdvancedTool("timestamps");
+  };
+
+  const previewEnhancement = async () => {
+    if (!buffer) return;
+    setEnhancementBusy(true);
+    setError(null);
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    try {
+      const enhanced = enhancedTrimToWav(buffer, trim.start, trim.end, enhancement);
+      replaceTrimmedUrl(enhanced.blob);
+      setPreviewGainDb(enhanced.appliedGainDb);
+    } catch {
+      setError("ساخت پیش‌نمایش صدای بهبودیافته ممکن نشد.");
+    } finally {
+      setEnhancementBusy(false);
+    }
   };
 
   const finish = async () => {
@@ -141,7 +186,12 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       // Always render from the current handles. This guarantees uploaded audio, duration and sync
       // points describe the same trim even when the parent skips «اعمال برش».
-      const blobForSave = trimToWav(buffer, trim.start, trim.end);
+      const { blob: blobForSave } = enhancedTrimToWav(
+        buffer,
+        trim.start,
+        trim.end,
+        enhancement,
+      );
       const syncForSave = shiftSyncPoints(
         finalSync,
         trim.start - syncTimelineStartRef.current,
@@ -341,6 +391,117 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
                     {toFa((trim.end - trim.start).toFixed(1))} ثانیه
                   </span>
                 </div>
+              </div>
+            </section>
+
+            <section className="rounded-[24px] bg-surface p-4 shadow-soft sm:p-5">
+              <div className="mb-4 flex items-start gap-3">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-fill-2 text-accent-2">
+                  <Volume2 className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[17px] font-extrabold text-ink">
+                    بهبود بلندی خود فایل صوتی
+                  </h2>
+                  <p className="mt-1 text-[12px] leading-6 text-muted">
+                    این تنظیم‌ها داخل فایل ذخیره می‌شوند و با صدای پخش دستگاه فرق دارند.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-[16px] bg-cream/55 px-4">
+                  <input
+                    type="checkbox"
+                    checked={enhancement.autoNormalize}
+                    onChange={(event) =>
+                      setEnhancement((current) => ({
+                        ...current,
+                        autoNormalize: event.target.checked,
+                      }))
+                    }
+                    className="h-5 w-5 accent-[var(--color-accent-2)]"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-[14px] font-bold text-ink">تنظیم خودکار بلندی</span>
+                    <span className="block text-[11px] leading-5 text-muted">
+                      صدای آرام را تا سطح مناسب گفتار تقویت می‌کند.
+                    </span>
+                  </span>
+                </label>
+                <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-[16px] bg-cream/55 px-4">
+                  <input
+                    type="checkbox"
+                    checked={enhancement.noiseReduction}
+                    onChange={(event) =>
+                      setEnhancement((current) => ({
+                        ...current,
+                        noiseReduction: event.target.checked,
+                      }))
+                    }
+                    className="h-5 w-5 accent-[var(--color-accent-2)]"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-[14px] font-bold text-ink">کاهش نویز پس‌زمینه</span>
+                    <span className="block text-[11px] leading-5 text-muted">
+                      هوم بم و صدای محیط میان جمله‌ها را آرام‌تر می‌کند.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="mt-4 rounded-[16px] border border-hairline p-4">
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <label htmlFor="manual-audio-gain" className="text-[14px] font-bold text-ink">
+                    تقویت دستی
+                  </label>
+                  <output
+                    htmlFor="manual-audio-gain"
+                    className="fa-num rounded-pill bg-fill-2 px-3 py-1 text-[13px] font-extrabold text-accent-2"
+                  >
+                    {enhancement.manualGainDb > 0 ? "+" : ""}
+                    {toFa(enhancement.manualGainDb)} dB
+                  </output>
+                </div>
+                <input
+                  id="manual-audio-gain"
+                  type="range"
+                  min={-6}
+                  max={12}
+                  step={1}
+                  value={enhancement.manualGainDb}
+                  onChange={(event) =>
+                    setEnhancement((current) => ({
+                      ...current,
+                      manualGainDb: Number(event.target.value),
+                    }))
+                  }
+                  className="seek w-full"
+                  dir="ltr"
+                  aria-label="تقویت دستی فایل صوتی"
+                />
+                <div className="fa-num mt-1 flex justify-between text-[11px] text-muted" dir="ltr">
+                  <span>−6 dB</span>
+                  <span>0</span>
+                  <span>+12 dB</span>
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  onClick={previewEnhancement}
+                  disabled={enhancementBusy}
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-[16px] bg-fill-2 px-5 text-[14px] font-bold text-accent-2 disabled:opacity-55"
+                >
+                  <Sparkles className="h-5 w-5" />
+                  {enhancementBusy ? "در حال ساخت…" : "ساخت پیش‌نمایش بهبودیافته"}
+                </button>
+                <p className="fa-num text-[12px] leading-6 text-muted">
+                  {currentAnalysis
+                    ? `سطح فایل ${toFa(currentAnalysis.rmsDb)} dB · تقویت پیش‌نمایش ${previewGainDb > 0 ? "+" : ""}${toFa(previewGainDb)} dB`
+                    : null}
+                </p>
               </div>
             </section>
 

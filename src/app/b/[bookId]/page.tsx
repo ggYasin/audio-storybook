@@ -4,7 +4,15 @@ import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Pause, Play, Sparkles, Volume2 } from "lucide-react";
 import { clsx } from "clsx";
-import { Screen, Content, Header, BackButton, Loading, Avatar } from "@/components/ui";
+import {
+  Screen,
+  Content,
+  Header,
+  BackButton,
+  Loading,
+  Avatar,
+  type AppOrientation,
+} from "@/components/ui";
 import { EmptyState } from "@/components/overlays";
 import { BookCover } from "@/components/BookCover";
 import { useBook } from "@/lib/hooks";
@@ -27,6 +35,8 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [orientation, setOrientation] = useState<AppOrientation>("portrait");
+  const landscape = orientation === "landscape";
 
   const stopPreview = () => {
     if (previewTimerRef.current !== null) {
@@ -83,7 +93,11 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
   };
 
   return (
-    <Screen mode="child">
+    <Screen
+      mode="child"
+      orientation={orientation}
+      onOrientationChange={setOrientation}
+    >
       <Header
         title={book?.name ?? ""}
         back={<BackButton href={book ? `/g/${book.groupId}` : "/"} />}
@@ -104,16 +118,28 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
               hint={t.emptyNoReadingsHint}
             />
           ) : (
-            <div className="grid items-stretch gap-5 pt-2 md:grid-cols-[minmax(250px,0.82fr)_minmax(360px,1.18fr)] md:gap-7 lg:gap-10">
+            <div
+              className={`grid items-stretch pt-2 ${landscape ? "gap-4" : "gap-5 md:gap-7 lg:gap-10"}`}
+              style={{
+                gridTemplateColumns: landscape
+                  ? "minmax(210px, 0.78fr) minmax(320px, 1.22fr)"
+                  : "minmax(0, 1fr)",
+              }}
+            >
               <BookHero
                 id={book.id}
                 name={book.name}
                 description={book.description}
                 coverUrl={book.coverUrl}
                 theme={book.groupTheme}
+                compact={landscape}
               />
 
-              <section className="flex min-w-0 flex-col justify-center rounded-[28px] bg-white/70 p-4 shadow-soft backdrop-blur-sm sm:p-5 md:min-h-[480px] md:rounded-[32px] md:p-7">
+              <section className={`flex min-w-0 flex-col justify-center bg-white/70 p-4 shadow-soft backdrop-blur-sm ${
+                landscape
+                  ? "min-h-0 rounded-[24px] md:min-h-0! md:p-4"
+                  : "rounded-[28px] sm:p-5 md:min-h-[480px] md:rounded-[32px] md:p-7"
+              }`}>
                 <div className="mb-5 text-center md:mb-6 md:text-right">
                   <span className="mb-2 inline-grid h-10 w-10 place-items-center rounded-full bg-fill-2 text-accent-2">
                     <Volume2 className="h-5 w-5" aria-hidden="true" />
@@ -152,16 +178,23 @@ function BookHero({
   description,
   coverUrl,
   theme,
+  compact,
 }: {
   id: string;
   name: string;
   description: string;
   coverUrl: string | null;
   theme: string;
+  compact: boolean;
 }) {
   return (
     <section
-      className="relative flex min-h-[300px] items-center justify-center overflow-hidden rounded-[28px] p-6 sm:min-h-[360px] md:min-h-[480px] md:rounded-[32px] md:p-9"
+      className={clsx(
+        "relative flex items-center justify-center overflow-hidden",
+        compact
+          ? "min-h-0 rounded-[24px] p-4 sm:min-h-0 md:min-h-0!"
+          : "min-h-[300px] rounded-[28px] p-6 sm:min-h-[360px] md:min-h-[480px] md:rounded-[32px] md:p-9",
+      )}
       style={{ backgroundImage: themeGradient(theme) }}
     >
       <div

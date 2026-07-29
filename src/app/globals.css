@@ -167,6 +167,17 @@ button:disabled {
   max-width: var(--screen-max-width);
 }
 
+.orientation-toggle {
+  position: absolute;
+  z-index: 45;
+  inset-inline-end: max(0.75rem, env(safe-area-inset-left));
+  inset-block-end: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.app-screen[data-orientation="landscape"] .orientation-toggle {
+  transform: rotate(0deg);
+}
+
 .screen-header,
 .screen-content,
 .screen-bottom-bar {
@@ -223,7 +234,7 @@ button:disabled {
   font-feature-settings: "ss01";
 }
 
-/* The seek bar is the deliberate LTR exception (design.md §4). */
+/* Explicit LTR is retained for technical controls such as the manual ±dB scale. */
 .ltr {
   direction: ltr;
 }
@@ -266,7 +277,7 @@ button:disabled {
   cursor: grabbing;
 }
 
-/* Range input styled as the LTR seek/scrub bar, filling left→right. */
+/* Range input base. The player adds `.seek--rtl` and an RTL fill direction. */
 .seek {
   -webkit-appearance: none;
   appearance: none;

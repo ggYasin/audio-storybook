@@ -1,9 +1,27 @@
 "use client";
 
 import { clsx } from "clsx";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2, RotateCw } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
+
+export type AppOrientation = "portrait" | "landscape";
+
+async function lockScreenOrientation(orientation: AppOrientation) {
+  const lockable = window.screen.orientation as ScreenOrientation & {
+    lock?: (value: "portrait-primary" | "landscape-primary") => Promise<void>;
+  };
+  if (!lockable?.lock) return;
+  try {
+    await lockable.lock(
+      orientation === "portrait" ? "portrait-primary" : "landscape-primary",
+    );
+  } catch {
+    // Browsers often restrict locking to installed/fullscreen apps. The explicit layout state
+    // still remains stable and never follows the physical orientation event.
+  }
+}
 
 /**
  * Screen — the adaptive application canvas. It fills phones and tablets, then settles into a
@@ -15,16 +33,52 @@ export function Screen({
   children,
   mode = "child",
   className,
+  orientation,
+  onOrientationChange,
+  showOrientationControl,
 }: {
   children: ReactNode;
   mode?: "child" | "parent" | "dark";
   className?: string;
+  orientation?: AppOrientation;
+  onOrientationChange?: (orientation: AppOrientation) => void;
+  showOrientationControl?: boolean;
 }) {
+  const [internalOrientation, setInternalOrientation] =
+    useState<AppOrientation>("portrait");
+  const effectiveOrientation =
+    mode === "parent" ? "portrait" : (orientation ?? internalOrientation);
+  const controlVisible = showOrientationControl ?? mode !== "parent";
+
+  useEffect(() => {
+    if (mode === "parent") {
+      void lockScreenOrientation("portrait");
+      return;
+    }
+    const saved = window.localStorage.getItem("qeseh-kid-orientation");
+    if (saved === "portrait" || saved === "landscape") {
+      setInternalOrientation(saved);
+      onOrientationChange?.(saved);
+      void lockScreenOrientation(saved);
+    } else {
+      void lockScreenOrientation("portrait");
+    }
+  }, [mode, onOrientationChange]);
+
+  const rotate = () => {
+    const next = effectiveOrientation === "portrait" ? "landscape" : "portrait";
+    setInternalOrientation(next);
+    onOrientationChange?.(next);
+    window.localStorage.setItem("qeseh-kid-orientation", next);
+    void lockScreenOrientation(next);
+  };
+
   const bg =
     mode === "parent" ? "bg-cream-parent" : mode === "dark" ? "bg-night" : "bg-cream";
   return (
     <div className={clsx("app-viewport", `app-viewport--${mode}`)}>
       <div
+        data-orientation={effectiveOrientation}
         className={clsx(
           "app-screen",
           `app-screen--${mode}`,
@@ -34,6 +88,31 @@ export function Screen({
         )}
       >
         {children}
+        {controlVisible && (
+          <button
+            type="button"
+            onClick={rotate}
+            aria-label={
+              effectiveOrientation === "portrait"
+                ? "چرخاندن نمای کودک به افقی"
+                : "چرخاندن نمای کودک به عمودی"
+            }
+            title="چرخاندن نما"
+            className={clsx(
+              "orientation-toggle grid h-12 w-12 place-items-center rounded-full shadow-lg backdrop-blur-md transition-transform active:scale-95",
+              mode === "dark"
+                ? "border border-white/15 bg-black/45 text-white"
+                : "border border-hairline bg-surface/90 text-accent-2",
+            )}
+          >
+            <RotateCw
+              className={clsx(
+                "h-5 w-5 transition-transform",
+                effectiveOrientation === "landscape" && "rotate-90",
+              )}
+            />
+          </button>
+        )}
       </div>
     </div>
   );

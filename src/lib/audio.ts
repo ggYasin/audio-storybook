@@ -23,6 +23,170 @@ export async function decodeAudio(data: ArrayBuffer): Promise<AudioBuffer> {
   return ctx.decodeAudioData(data.slice(0));
 }
 
+export type AudioEnhancementOptions = {
+  autoNormalize: boolean;
+  noiseReduction: boolean;
+  manualGainDb: number;
+};
+
+export type AudioAnalysis = {
+  peakDb: number;
+  rmsDb: number;
+  noiseFloorDb: number;
+  suggestedGainDb: number;
+};
+
+const db = (value: number) => 20 * Math.log10(Math.max(value, 0.0000316));
+const gainForDb = (value: number) => 10 ** (value / 20);
+const clamp = (value: number, min: number, max: number) =>
+  Math.max(min, Math.min(max, value));
+
+/**
+ * Lightweight speech-oriented level analysis. The quietest fifth of 20 ms blocks estimates the
+ * background floor without requiring a heavyweight server transcoder or FFT dependency.
+ */
+export function analyzePcm(samples: Float32Array, sampleRate: number): AudioAnalysis {
+  if (samples.length === 0) {
+    return { peakDb: -90, rmsDb: -90, noiseFloorDb: -90, suggestedGainDb: 0 };
+  }
+
+  let peak = 0;
+  let sumSquares = 0;
+  const blockLength = Math.max(1, Math.round(sampleRate * 0.02));
+  const blockRms: number[] = [];
+  for (let start = 0; start < samples.length; start += blockLength) {
+    let blockSquares = 0;
+    const end = Math.min(samples.length, start + blockLength);
+    for (let index = start; index < end; index++) {
+      const value = samples[index] ?? 0;
+      const absolute = Math.abs(value);
+      peak = Math.max(peak, absolute);
+      sumSquares += value * value;
+      blockSquares += value * value;
+    }
+    blockRms.push(Math.sqrt(blockSquares / Math.max(1, end - start)));
+  }
+
+  blockRms.sort((a, b) => a - b);
+  const noiseIndex = Math.min(blockRms.length - 1, Math.floor(blockRms.length * 0.2));
+  const noiseFloor = blockRms[noiseIndex] ?? 0;
+  const rms = Math.sqrt(sumSquares / samples.length);
+  const targetRmsDb = -18;
+  const rmsGain = targetRmsDb - db(rms);
+  const peakGain = -1 - db(peak);
+  const suggestedGainDb = clamp(Math.min(rmsGain, peakGain), -9, 18);
+
+  return {
+    peakDb: Number(db(peak).toFixed(1)),
+    rmsDb: Number(db(rms).toFixed(1)),
+    noiseFloorDb: Number(db(noiseFloor).toFixed(1)),
+    suggestedGainDb: Number(suggestedGainDb.toFixed(1)),
+  };
+}
+
+/**
+ * Enhance speech PCM in a deterministic, browser-safe pass:
+ * - remove DC and low-frequency rumble with an 80 Hz one-pole high-pass;
+ * - gently expand low-level regions estimated to contain only background noise;
+ * - normalize quiet speech, apply the manual trim, then peak-limit the result.
+ *
+ * This modifies the samples that are encoded into the uploaded WAV; it is not playback volume.
+ */
+export function enhancePcm(
+  samples: Float32Array,
+  sampleRate: number,
+  options: AudioEnhancementOptions,
+  sharedAnalysis = analyzePcm(samples, sampleRate),
+): { samples: Float32Array; appliedGainDb: number } {
+  const output = new Float32Array(samples.length);
+  if (samples.length === 0) return { samples: output, appliedGainDb: 0 };
+
+  let mean = 0;
+  for (const sample of samples) mean += sample;
+  mean /= samples.length;
+
+  const highPassRc = 1 / (2 * Math.PI * 80);
+  const dt = 1 / sampleRate;
+  const highPassAlpha = highPassRc / (highPassRc + dt);
+  const noiseLinear = gainForDb(sharedAnalysis.noiseFloorDb);
+  const gateStart = Math.max(0.0015, noiseLinear * 1.35);
+  const gateEnd = Math.max(gateStart * 1.8, noiseLinear * 3.2);
+  const hasDistinctNoiseFloor =
+    sharedAnalysis.noiseFloorDb <= sharedAnalysis.rmsDb - 6;
+  const envelopeAlpha = Math.exp(-1 / Math.max(1, sampleRate * 0.015));
+
+  let previousInput = samples[0] - mean;
+  let previousOutput = 0;
+  let envelope = 0;
+  for (let index = 0; index < samples.length; index++) {
+    const centered = (samples[index] ?? 0) - mean;
+    const filtered = options.noiseReduction
+      ? highPassAlpha * (previousOutput + centered - previousInput)
+      : centered;
+    previousInput = centered;
+    previousOutput = filtered;
+    envelope = envelopeAlpha * envelope + (1 - envelopeAlpha) * Math.abs(filtered);
+
+    let gate = 1;
+    if (options.noiseReduction && hasDistinctNoiseFloor && envelope < gateEnd) {
+      const position = clamp((envelope - gateStart) / Math.max(0.000001, gateEnd - gateStart), 0, 1);
+      const smooth = position * position * (3 - 2 * position);
+      gate = 0.18 + smooth * 0.82;
+    }
+    output[index] = filtered * gate;
+  }
+
+  const automaticGainDb = options.autoNormalize ? sharedAnalysis.suggestedGainDb : 0;
+  const appliedGainDb = clamp(automaticGainDb + options.manualGainDb, -12, 24);
+  const linearGain = gainForDb(appliedGainDb);
+  for (let index = 0; index < output.length; index++) {
+    const amplified = output[index] * linearGain;
+    const absolute = Math.abs(amplified);
+    // Gentle 4:1 compression above -1.7 dBFS avoids hard clipping after a manual boost.
+    const limited =
+      absolute <= 0.82
+        ? amplified
+        : Math.sign(amplified) * Math.min(0.98, 0.82 + (absolute - 0.82) / 4);
+    output[index] = limited;
+  }
+
+  return { samples: output, appliedGainDb: Number(appliedGainDb.toFixed(1)) };
+}
+
+/** Trim, enhance, and encode the exact PCM that will be persisted as the reading file. */
+export function enhancedTrimToWav(
+  buffer: AudioBuffer,
+  startSec: number,
+  endSec: number,
+  options: AudioEnhancementOptions,
+): { blob: Blob; analysis: AudioAnalysis; appliedGainDb: number } {
+  const sampleRate = buffer.sampleRate;
+  const startFrame = Math.max(0, Math.floor(startSec * sampleRate));
+  const endFrame = Math.min(buffer.length, Math.floor(endSec * sampleRate));
+  const frameCount = Math.max(0, endFrame - startFrame);
+  const reference = buffer.getChannelData(0).subarray(startFrame, endFrame);
+  const analysis = analyzePcm(reference, sampleRate);
+  const channelData: Float32Array[] = [];
+  let appliedGainDb = 0;
+
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const result = enhancePcm(
+      buffer.getChannelData(channel).subarray(startFrame, endFrame),
+      sampleRate,
+      options,
+      analysis,
+    );
+    channelData.push(result.samples);
+    appliedGainDb = result.appliedGainDb;
+  }
+
+  return {
+    blob: encodeWav(channelData, sampleRate, frameCount),
+    analysis,
+    appliedGainDb,
+  };
+}
+
 /** Downsample an AudioBuffer to `bucketCount` normalized peaks (0..1) for waveform rendering. */
 export function extractPeaks(buffer: AudioBuffer, bucketCount = 160): number[] {
   const channel = buffer.getChannelData(0);
