@@ -95,7 +95,7 @@ export const t = {
   stepChooseReader: "انتخاب راوی",
   stepAudioSource: "منبع صدا",
   stepRecord: "ضبط + برچسب زنده",
-  stepTrim: "برش صدا",
+  stepTrim: "برش و بهبود",
   stepTimestamps: "زمان صفحه‌ها",
   step: (n: string) => `گام ${n}`,
   newReader: "راوی جدید",
@@ -104,7 +104,8 @@ export const t = {
   chooseAudioFile: "انتخاب فایل صوتی",
   nextPage: "صفحهٔ بعد",
   liveTag: "برچسب زنده",
-  trimAudio: "برش صدا",
+  // Covers the whole screen: trimming start/end, plus loudness and noise enhancement.
+  trimAudio: "برش و بهبود صدا",
   preview: "پیش‌نمایش",
   start: "شروع",
   end: "پایان",

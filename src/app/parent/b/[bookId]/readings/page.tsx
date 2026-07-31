@@ -146,7 +146,7 @@ function ReadingRow({
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <ChipButton icon={<Clock className="h-4 w-4" />} label={t.pageTimes} onClick={onTimestamps} />
-        <ChipButton icon={<Scissors className="h-4 w-4" />} label="برش و بهبود صدا" onClick={onTrim} />
+        <ChipButton icon={<Scissors className="h-4 w-4" />} label={t.trimAudio} onClick={onTrim} />
         <ChipButton label={t.delete} onClick={onDelete} danger className="col-span-2 sm:col-span-1" />
       </div>
     </article>

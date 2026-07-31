@@ -518,7 +518,7 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
                 <span className="min-w-0 flex-1">
                   <span className="block text-[16px] font-extrabold text-ink">تنظیم دقیق</span>
                   <span className="block text-[12px] leading-6 text-muted">
-                    اختیاری: برش صدا یا اصلاح زمان ورق خوردن صفحه‌ها
+                    اختیاری: برش و بهبود صدا یا اصلاح زمان ورق خوردن صفحه‌ها
                   </span>
                 </span>
                 {advancedOpen ? (

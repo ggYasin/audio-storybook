@@ -147,7 +147,7 @@ export default function EditTrimPage({
   if (!book || !reading || !buffer) {
     return (
       <Screen mode="parent" className="max-w-none!">
-        <Header title="برش و بهبود صدا" back={<BackButton href={`/parent/b/${bookId}/readings`} />} bordered />
+        <Header title={t.trimAudio} back={<BackButton href={`/parent/b/${bookId}/readings`} />} bordered />
         <Loading />
       </Screen>
     );
@@ -155,7 +155,7 @@ export default function EditTrimPage({
 
   return (
     <Screen mode="parent" className="max-w-none!">
-      <Header title="برش و بهبود صدا" back={<BackButton href={`/parent/b/${bookId}`} />} bordered />
+      <Header title={t.trimAudio} back={<BackButton href={`/parent/b/${bookId}`} />} bordered />
       <Content className="mx-auto w-full max-w-[1120px] pb-8">
         {error && <div className="mb-3"><Banner>{error}</Banner></div>}
         <div className="pt-4">
