@@ -57,6 +57,16 @@ export const t = {
   aspectSquare: "۱:۱ مربع",
   aspectBook: "۳:۴ کتاب",
   applyEdit: "اعمال و ذخیره",
+  detectPage: "تشخیص خودکار",
+  wholePhoto: "کل عکس",
+  previewResult: "پیش‌نمایش",
+  editCorners: "ویرایش گوشه‌ها",
+  detectingPage: "در حال تشخیص صفحه…",
+  pageDetected: "صفحه پیدا شد — در صورت نیاز گوشه‌ها را جابه‌جا کنید",
+  pageNotDetected: "صفحه پیدا نشد — گوشه‌ها را روی صفحه بگذارید",
+  cornersAdjusted: "گوشه‌ها دستی تنظیم شدند",
+  cornerHint: "گوشه یا لبه را بکشید؛ ذره‌بین نقطهٔ زیر انگشت را نشان می‌دهد.",
+  previewHint: "نتیجهٔ نهایی پس از صاف‌شدن کجی.",
 
   // Dashboard / management
   groups: "گروه‌ها",

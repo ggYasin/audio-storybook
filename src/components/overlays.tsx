@@ -12,6 +12,7 @@ import {
 } from "react";
 import { CTAButton, SecondaryButton } from "./ui";
 import { PhotoEditorModal, type AspectRatioMode } from "./PhotoEditorModal";
+import { preloadDocumentScanner } from "@/lib/document-scanner";
 import { t } from "@/lib/strings";
 
 const FOCUSABLE =
@@ -274,7 +275,11 @@ export function PhotoSheet({
       setPendingQueue([]);
       setCurrentIndex(-1);
       setAccumulated([]);
+      return;
     }
+    // Fetch the OpenCV runtime while the parent is still choosing a source, so page detection
+    // starts the moment the photo arrives instead of after a 13MB download.
+    preloadDocumentScanner();
   }, [open]);
 
   const handle = (inputEl: HTMLInputElement | null) => {

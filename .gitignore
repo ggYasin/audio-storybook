@@ -48,3 +48,6 @@ yarn-error.log*
 /public/sw.js
 /public/sw.js.map
 /public/vendor/opencv.js
+
+# Playwright MCP scratch output
+/.playwright-mcp/
