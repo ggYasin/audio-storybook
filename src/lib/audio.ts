@@ -166,24 +166,34 @@ export function enhancedTrimToWav(
   const frameCount = Math.max(0, endFrame - startFrame);
   const reference = buffer.getChannelData(0).subarray(startFrame, endFrame);
   const analysis = analyzePcm(reference, sampleRate);
-  const channelData: Float32Array[] = [];
-  let appliedGainDb = 0;
 
-  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-    const result = enhancePcm(
-      buffer.getChannelData(channel).subarray(startFrame, endFrame),
-      sampleRate,
-      options,
-      analysis,
-    );
-    channelData.push(result.samples);
-    appliedGainDb = result.appliedGainDb;
+  /*
+   * One person reading aloud carries no stereo information worth keeping, so channels are averaged
+   * into mono. That halves an already-uncompressed upload — the file has to travel over a phone
+   * connection and fit under the request-size cap, and a stereo copy doubles it for nothing.
+   */
+  let mono: Float32Array;
+  if (buffer.numberOfChannels === 1) {
+    mono = buffer.getChannelData(0).subarray(startFrame, endFrame);
+  } else {
+    mono = new Float32Array(frameCount);
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+      const source = buffer.getChannelData(channel);
+      for (let index = 0; index < frameCount; index++) {
+        mono[index] += source[startFrame + index] ?? 0;
+      }
+    }
+    for (let index = 0; index < frameCount; index++) {
+      mono[index] /= buffer.numberOfChannels;
+    }
   }
 
+  const enhanced = enhancePcm(mono, sampleRate, options, analysis);
+
   return {
-    blob: encodeWav(channelData, sampleRate, frameCount),
+    blob: encodeWav([enhanced.samples], sampleRate, frameCount),
     analysis,
-    appliedGainDb,
+    appliedGainDb: enhanced.appliedGainDb,
   };
 }
 

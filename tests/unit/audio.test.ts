@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzePcm, enhancePcm } from "../../src/lib/audio";
+import { analyzePcm, enhancePcm, enhancedTrimToWav } from "../../src/lib/audio";
 
 const rms = (samples: Float32Array) =>
   Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
@@ -60,4 +60,62 @@ test("noise reduction does not mistake a steady quiet voice for background", () 
   });
 
   assert.ok(Math.max(...enhanced.samples.map(Math.abs)) > 0.08);
+});
+
+/**
+ * A stand-in for AudioBuffer: the real one only exists in a browser, but `enhancedTrimToWav` only
+ * ever reads these four members.
+ */
+const fakeBuffer = (channels: Float32Array[], sampleRate = 44100) =>
+  ({
+    sampleRate,
+    length: channels[0].length,
+    duration: channels[0].length / sampleRate,
+    numberOfChannels: channels.length,
+    getChannelData: (index: number) => channels[index],
+  }) as unknown as AudioBuffer;
+
+const wavHeader = async (blob: Blob) => {
+  const view = new DataView(await blob.arrayBuffer());
+  return {
+    channels: view.getUint16(22, true),
+    sampleRate: view.getUint32(24, true),
+    bitsPerSample: view.getUint16(34, true),
+    dataBytes: view.getUint32(40, true),
+    totalBytes: blob.size,
+  };
+};
+
+test("encodes a stereo source as mono, halving what has to be uploaded", async () => {
+  const frames = 4410;
+  const left = new Float32Array(frames).fill(0.4);
+  const right = new Float32Array(frames).fill(0.2);
+
+  const stereo = await wavHeader(
+    enhancedTrimToWav(fakeBuffer([left, right]), 0, frames / 44100, {
+      autoNormalize: false,
+      noiseReduction: false,
+      manualGainDb: 0,
+    }).blob,
+  );
+
+  assert.equal(stereo.channels, 1, "a single voice needs one channel");
+  assert.equal(stereo.bitsPerSample, 16);
+  // One channel of 16-bit frames, plus the 44-byte header.
+  assert.equal(stereo.dataBytes, frames * 2);
+  assert.equal(stereo.totalBytes, frames * 2 + 44);
+});
+
+test("a mono source is left at its existing size", async () => {
+  const frames = 4410;
+  const mono = new Float32Array(frames).fill(0.3);
+  const header = await wavHeader(
+    enhancedTrimToWav(fakeBuffer([mono]), 0, frames / 44100, {
+      autoNormalize: false,
+      noiseReduction: false,
+      manualGainDb: 0,
+    }).blob,
+  );
+  assert.equal(header.channels, 1);
+  assert.equal(header.dataBytes, frames * 2);
 });

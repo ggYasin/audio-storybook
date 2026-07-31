@@ -20,8 +20,15 @@ const nextConfig = {
     cpus: 1,
     workerThreads: false,
     serverActions: {
-      bodySizeLimit: "50mb",
+      bodySizeLimit: "80mb",
     },
+    /*
+     * proxy.ts guards every /api/* route, and Next truncates request bodies at 10MB before the
+     * proxy runs. A reading's audio is far larger, so uploads arrived cut short and then failed to
+     * parse as multipart — saving an edited reading looked like it did nothing. Keep these at or
+     * above MAX_AUDIO_BYTES in src/lib/media.ts, the limit users are actually told about.
+     */
+    proxyClientMaxBodySize: "88mb",
   },
   webpack: (config) => {
     config.resolve.alias["@"] = path.resolve(__dirname, "src");

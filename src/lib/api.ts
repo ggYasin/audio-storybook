@@ -45,6 +45,11 @@ export function handleError(err: unknown): NextResponse {
   if (err instanceof MediaError) {
     return jsonError(err.message, 422);
   }
+  // A body larger than the proxy accepts arrives truncated, so the multipart parse fails rather
+  // than the upload being rejected outright. Say so, instead of a bare "server error".
+  if (err instanceof TypeError && /parse body as FormData/i.test(err.message)) {
+    return jsonError("حجم فایل ارسالی بیش از حد مجاز است.", 413);
+  }
 
   // Structured JSON error logging for server diagnostics
   const errorObj = {
