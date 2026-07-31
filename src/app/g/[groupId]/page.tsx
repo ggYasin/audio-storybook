@@ -28,7 +28,6 @@ export default function BookshelfPage({ params }: { params: Promise<{ groupId: s
   return (
     <Screen
       mode="child"
-      orientation={orientation}
       onOrientationChange={setOrientation}
     >
       <header className="relative overflow-hidden">

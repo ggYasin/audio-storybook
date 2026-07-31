@@ -26,7 +26,13 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // An installed app does not zoom like a web page. This deliberately trades browser zoom away
+  // for app feel; the UI is built at accessible sizes rather than relying on the reader zooming.
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
+  // Let the on-screen keyboard resize the layout instead of sliding it out of view.
+  interactiveWidget: "resizes-content",
   themeColor: "#FCF6EC",
 };
 

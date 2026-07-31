@@ -441,7 +441,6 @@ export default function PlayerPage({
   return (
     <Screen
       mode="dark"
-      orientation={orientation}
       onOrientationChange={setOrientation}
       className="max-h-[100dvh] overflow-hidden"
     >

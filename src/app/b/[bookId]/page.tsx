@@ -95,7 +95,6 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
   return (
     <Screen
       mode="child"
-      orientation={orientation}
       onOrientationChange={setOrientation}
     >
       <Header

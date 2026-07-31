@@ -1,84 +1,48 @@
 "use client";
 
 import { clsx } from "clsx";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2, RotateCw } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { useOrientation, type AppOrientation } from "@/lib/useOrientation";
 
-export type AppOrientation = "portrait" | "landscape";
-
-async function lockScreenOrientation(orientation: AppOrientation) {
-  const lockable = window.screen.orientation as ScreenOrientation & {
-    lock?: (value: "portrait-primary" | "landscape-primary") => Promise<void>;
-  };
-  if (!lockable?.lock) return;
-  try {
-    await lockable.lock(
-      orientation === "portrait" ? "portrait-primary" : "landscape-primary",
-    );
-  } catch {
-    // Browsers often restrict locking to installed/fullscreen apps. The explicit layout state
-    // still remains stable and never follows the physical orientation event.
-  }
-}
+export type { AppOrientation } from "@/lib/useOrientation";
 
 /**
  * Screen — the adaptive application canvas. It fills phones and tablets, then settles into a
  * generous reading/studio width on large desktop displays. Mode-specific classes expose useful
  * layout variables to Header, Content and BottomBar without making route components care about
  * device breakpoints.
+ *
+ * Orientation is handled by `useOrientation`: locked by default, with a rotate button offered
+ * only when the device is physically turned. Parent mode stays portrait — it is a forms-and-lists
+ * studio with nothing to gain from landscape.
  */
 export function Screen({
   children,
   mode = "child",
   className,
-  orientation,
   onOrientationChange,
-  showOrientationControl,
 }: {
   children: ReactNode;
   mode?: "child" | "parent" | "dark";
   className?: string;
-  orientation?: AppOrientation;
   onOrientationChange?: (orientation: AppOrientation) => void;
-  showOrientationControl?: boolean;
 }) {
-  const [internalOrientation, setInternalOrientation] =
-    useState<AppOrientation>("portrait");
-  const effectiveOrientation =
-    mode === "parent" ? "portrait" : (orientation ?? internalOrientation);
-  const controlVisible = showOrientationControl ?? mode !== "parent";
+  const rotatable = mode !== "parent";
+  const { orientation, suggestion, apply, dismiss } = useOrientation({ rotatable });
 
   useEffect(() => {
-    if (mode === "parent") {
-      void lockScreenOrientation("portrait");
-      return;
-    }
-    const saved = window.localStorage.getItem("qeseh-kid-orientation");
-    if (saved === "portrait" || saved === "landscape") {
-      setInternalOrientation(saved);
-      onOrientationChange?.(saved);
-      void lockScreenOrientation(saved);
-    } else {
-      void lockScreenOrientation("portrait");
-    }
-  }, [mode, onOrientationChange]);
-
-  const rotate = () => {
-    const next = effectiveOrientation === "portrait" ? "landscape" : "portrait";
-    setInternalOrientation(next);
-    onOrientationChange?.(next);
-    window.localStorage.setItem("qeseh-kid-orientation", next);
-    void lockScreenOrientation(next);
-  };
+    onOrientationChange?.(orientation);
+  }, [onOrientationChange, orientation]);
 
   const bg =
     mode === "parent" ? "bg-cream-parent" : mode === "dark" ? "bg-night" : "bg-cream";
   return (
     <div className={clsx("app-viewport", `app-viewport--${mode}`)}>
       <div
-        data-orientation={effectiveOrientation}
+        data-orientation={orientation}
         className={clsx(
           "app-screen",
           `app-screen--${mode}`,
@@ -88,30 +52,32 @@ export function Screen({
         )}
       >
         {children}
-        {controlVisible && (
-          <button
-            type="button"
-            onClick={rotate}
-            aria-label={
-              effectiveOrientation === "portrait"
-                ? "چرخاندن نمای کودک به افقی"
-                : "چرخاندن نمای کودک به عمودی"
-            }
-            title="چرخاندن نما"
-            className={clsx(
-              "orientation-toggle grid h-12 w-12 place-items-center rounded-full shadow-lg backdrop-blur-md transition-transform active:scale-95",
-              mode === "dark"
-                ? "border border-white/15 bg-black/45 text-white"
-                : "border border-hairline bg-surface/90 text-accent-2",
-            )}
-          >
-            <RotateCw
+        {suggestion && (
+          <div className="orientation-offer">
+            <button
+              type="button"
+              onClick={apply}
+              onDoubleClick={dismiss}
+              aria-label={
+                suggestion === "landscape"
+                  ? "چرخاندن برنامه به حالت افقی"
+                  : "چرخاندن برنامه به حالت عمودی"
+              }
               className={clsx(
-                "h-5 w-5 transition-transform",
-                effectiveOrientation === "landscape" && "rotate-90",
+                "grid h-14 w-14 place-items-center rounded-full shadow-lg backdrop-blur-md transition-transform active:scale-95",
+                mode === "dark"
+                  ? "border border-white/20 bg-black/60 text-white"
+                  : "border border-hairline bg-surface/95 text-accent-2",
               )}
-            />
-          </button>
+            >
+              <RotateCw
+                className={clsx(
+                  "h-6 w-6",
+                  suggestion === "landscape" ? "rotate-90" : "-rotate-90",
+                )}
+              />
+            </button>
+          </div>
         )}
       </div>
     </div>

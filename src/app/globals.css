@@ -53,10 +53,17 @@ body {
   margin: 0;
 }
 
+/*
+ * Behave like an installed app, not a document. `pan-x pan-y` keeps scrolling while removing
+ * pinch- and double-tap-zoom, and `overscroll-behavior: none` removes both the rubber-band and
+ * the pull-to-refresh that give a web page away.
+ */
 html {
   background: #ded4c4;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: none;
 }
 
 body {
@@ -65,7 +72,17 @@ body {
   background: #ded4c4;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  overscroll-behavior-x: none;
+  overscroll-behavior: none;
+  /* No text cursor or long-press callout on chrome the way a page would give. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Selection stays where a person would actually want it. */
+:where(input, textarea, [contenteditable="true"]) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 button,
@@ -167,15 +184,33 @@ button:disabled {
   max-width: var(--screen-max-width);
 }
 
-.orientation-toggle {
+/*
+ * The rotate offer: shown only while the device is being held the other way, so it stays out of
+ * the way the rest of the time. It sits clear of the bottom bar's controls.
+ */
+.orientation-offer {
   position: absolute;
   z-index: 45;
-  inset-inline-end: max(0.75rem, env(safe-area-inset-left));
-  inset-block-end: max(0.75rem, env(safe-area-inset-bottom));
+  inset-inline-end: max(0.75rem, env(safe-area-inset-right));
+  inset-block-end: max(4.75rem, calc(env(safe-area-inset-bottom) + 4.5rem));
+  animation: orientation-offer-in 220ms ease-out;
 }
 
-.app-screen[data-orientation="landscape"] .orientation-toggle {
-  transform: rotate(0deg);
+@keyframes orientation-offer-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orientation-offer {
+    animation: none;
+  }
 }
 
 .screen-header,

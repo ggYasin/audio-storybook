@@ -9,9 +9,19 @@ export type AppChange = {
  * Human-facing release metadata. Keep this version aligned with package.json and prepend a
  * changelog entry before every commit; AGENTS.md documents the repository commit contract.
  */
-export const APP_VERSION = "1.3.1";
+export const APP_VERSION = "1.4.0";
 
 export const APP_CHANGELOG: readonly AppChange[] = [
+  {
+    version: "1.4.0",
+    date: "۱۴۰۵/۰۵/۱۰",
+    title: "حس برنامهٔ واقعی",
+    changes: [
+      "چرخش خودکار خاموش شد؛ با چرخاندن گوشی دکمهٔ گردی در گوشه ظاهر می‌شود و با زدن آن، برنامه واقعاً افقی می‌شود",
+      "دکمهٔ همیشگی چرخش که فقط چیدمان را عوض می‌کرد حذف شد",
+      "بزرگ‌نمایی با دو انگشت، کشیده‌شدن صفحه و انتخاب متن غیرفعال شد تا مثل یک برنامه رفتار کند",
+    ],
+  },
   {
     version: "1.3.1",
     date: "۱۴۰۵/۰۵/۱۰",

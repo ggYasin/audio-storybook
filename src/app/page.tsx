@@ -48,7 +48,6 @@ export default function ChildHomePage() {
   return (
     <Screen
       mode="child"
-      orientation={orientation}
       onOrientationChange={setOrientation}
       className="overflow-hidden"
     >

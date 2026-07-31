@@ -12,7 +12,8 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     id: "/",
     display: "standalone",
-    orientation: "any",
+    // Auto-rotate off by default; the in-app rotate offer opts into landscape deliberately.
+    orientation: "portrait",
     background_color: "#FCF6EC",
     theme_color: "#FCF6EC",
     categories: ["education", "entertainment", "kids"],
