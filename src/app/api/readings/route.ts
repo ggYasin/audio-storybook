@@ -102,6 +102,15 @@ export async function POST(req: NextRequest) {
     const ready = isReadyCueTimeline(book.spreads, cues, parsed.durationSec);
 
     const reading = await serializableTransaction(async (tx) => {
+      // A media object gets a single reading owner, keeping later replacement and
+      // quota cleanup safe even if a client accidentally retries with the same path.
+      const existingAudio = await tx.reading.findFirst({
+        where: { tenantId, audioPath: finalAudioPath, ...notDeleted },
+        select: { id: true },
+      });
+      if (existingAudio) {
+        throw new ApiError("این فایل صوتی پیش‌تر به یک خوانش دیگر وصل شده است.", 409);
+      }
       if (stagedAudioBytes > 0) {
         await reserveTenantStorage(tx, tenantId, stagedAudioBytes);
       }

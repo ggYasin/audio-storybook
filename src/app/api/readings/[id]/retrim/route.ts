@@ -107,7 +107,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       await deleteMedia(tenantId, newAudioPath);
       return jsonError(NOT_FOUND, 404);
     }
-    await deleteAccountedTenantMedia(tenantId, [result.oldAudioPath]);
+    const oldAudioStillReferenced = await prisma.reading.findFirst({
+      where: { tenantId, audioPath: result.oldAudioPath, id: { not: id }, ...notDeleted },
+      select: { id: true },
+    });
+    if (!oldAudioStillReferenced) await deleteAccountedTenantMedia(tenantId, [result.oldAudioPath]);
     return ok(serializeReadingDetail(result.reading));
   } catch (err) {
     return handleError(err);
