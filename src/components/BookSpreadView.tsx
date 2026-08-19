@@ -142,11 +142,15 @@ function makeLeafElement(leaf: ChildLeaf): HTMLElement {
 }
 
 export function enginePageForSpread(spreadIndex: number, spreadCount: number) {
-  return Math.max(0, (spreadCount - 1 - spreadIndex) * 2);
+  const safeIndex = Number.isFinite(spreadIndex) ? spreadIndex : 0;
+  const safeCount = Math.max(0, Number.isFinite(spreadCount) ? spreadCount : 0);
+  return Math.max(0, (safeCount - 1 - safeIndex) * 2);
 }
 
 export function spreadForEnginePage(enginePage: number, spreadCount: number) {
-  return Math.max(0, Math.min(spreadCount - 1, spreadCount - 1 - Math.floor(enginePage / 2)));
+  const safePage = Number.isFinite(enginePage) ? enginePage : 0;
+  const safeCount = Math.max(0, Number.isFinite(spreadCount) ? spreadCount : 0);
+  return Math.max(0, Math.min(safeCount - 1, safeCount - 1 - Math.floor(safePage / 2)));
 }
 
 /**
@@ -247,8 +251,11 @@ export function PageTurnBook({
         // engine while retaining Persian physical progression from the final engine spread.
         const leaves = spreads.flatMap((spread) => [spread.right, spread.left]).reverse();
         engine.loadFromHTML(leaves.map(makeLeafElement));
-        engine.on<{ page: number }>("flip", (event) => {
-          const next = spreadForEnginePage(event.data.page, spreads.length);
+        engine.on<number | { page?: number }>("flip", (event) => {
+          // StPageFlip emits the page number directly.  The object form is accepted
+          // defensively for patched/older builds, but must never propagate NaN.
+          const enginePage = typeof event.data === "number" ? event.data : event.data?.page;
+          const next = spreadForEnginePage(enginePage ?? 0, spreads.length);
           engineSpreadRef.current = next;
           callbacksRef.current.onSpreadChange(next);
         });

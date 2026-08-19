@@ -9,11 +9,50 @@ const faToEn = (value: string) =>
 const enToFa = (value: number) =>
   String(value).replace(/[0-9]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
 
+type BrowserResponse = { status: number; body: number[] };
+
+// Playwright's APIRequestContext intentionally does not send a Secure browser
+// cookie to an HTTP localhost URL. Run authenticated API assertions in the page
+// instead, matching the browser session used by the product.
+async function authenticatedRequest(
+  page: Page,
+  path: string,
+  init?: { method?: string; data?: unknown },
+): Promise<BrowserResponse> {
+  return page.evaluate(async ({ path, init }) => {
+    const response = await fetch(path, {
+      method: init?.method,
+      headers: init?.data === undefined ? undefined : { "content-type": "application/json" },
+      body: init?.data === undefined ? undefined : JSON.stringify(init.data),
+    });
+    return { status: response.status, body: [...new Uint8Array(await response.arrayBuffer())] };
+  }, { path, init });
+}
+
+function responseJson<T>(response: BrowserResponse): T {
+  return JSON.parse(Buffer.from(response.body).toString("utf8")) as T;
+}
+
 async function login(page: Page) {
   await page.goto("/login");
   await page.getByLabel("نام کاربری").fill(username);
   await page.getByLabel("رمز عبور").fill(password);
   await page.getByRole("button", { name: "ورود" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByRole("heading", { name: "نمای کلی سامانه" })).toBeVisible();
+  // Platform administrators never receive implicit access to a family's content.
+  // The legacy seeded owner is entered through the same short-lived, audited flow
+  // the production support console exposes.
+  const impersonationStatus = await page.evaluate(async () => {
+    const response = await fetch("/api/admin/impersonation", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tenantId: "tenant_legacy", userId: "user_legacy_owner" }),
+    });
+    return response.status;
+  });
+  expect(impersonationStatus).toBe(200);
+  await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "قصه‌ها" })).toBeVisible();
 }
@@ -100,7 +139,8 @@ test.describe.serial("deployed storybook", () => {
 
     await page.getByLabel("رمز عبور").fill(password);
     await page.getByRole("button", { name: "ورود" }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.getByRole("heading", { name: "نمای کلی سامانه" })).toBeVisible();
 
     const cookies = await page.context().cookies();
     const session = cookies.find((cookie) => cookie.name === "sb_session");
@@ -125,19 +165,19 @@ test.describe.serial("deployed storybook", () => {
   test("locks child mode to landscape and turns an RTL book spread", async ({ page }) => {
     await login(page);
 
-    const groupsResponse = await page.request.get("/api/groups");
-    expect(groupsResponse.status()).toBe(200);
-    const groups = (await groupsResponse.json()) as Array<{
+    const groupsResponse = await authenticatedRequest(page, "/api/groups");
+    expect(groupsResponse.status).toBe(200);
+    const groups = responseJson<Array<{
       id: string;
       name: string;
       readyBookCount: number;
-    }>;
+    }>>(groupsResponse);
     const group = groups.find((candidate) => candidate.readyBookCount > 0);
     expect(group, "at least one child-ready story world should exist").toBeTruthy();
 
-    const groupResponse = await page.request.get(`/api/groups/${group!.id}`);
-    expect(groupResponse.status()).toBe(200);
-    const groupDetail = (await groupResponse.json()) as {
+    const groupResponse = await authenticatedRequest(page, `/api/groups/${group!.id}`);
+    expect(groupResponse.status).toBe(200);
+    const groupDetail = responseJson<{
       books: Array<{
         id: string;
         name: string;
@@ -145,21 +185,22 @@ test.describe.serial("deployed storybook", () => {
         spreadCount: number;
         readingCount: number;
       }>;
-    };
+    }>(groupResponse);
     const book = groupDetail.books.find(
       (candidate) => candidate.spreadCount > 1 && candidate.readingCount > 0,
     );
     expect(book, "at least one multi-spread playable story should exist").toBeTruthy();
 
-    const bookResponse = await page.request.get(`/api/books/${book!.id}`);
-    const bookDetail = (await bookResponse.json()) as {
+    const bookResponse = await authenticatedRequest(page, `/api/books/${book!.id}`);
+    const bookDetail = responseJson<{
       readings: Array<{ id: string; readerName: string }>;
       layoutRevision: number;
       spreadCount: number;
       spreads: Array<{ id: string }>;
-    };
+    }>(bookResponse);
     const reading = bookDetail.readings[0];
-    const resetProgress = await page.request.put("/api/progress", {
+    const resetProgress = await authenticatedRequest(page, "/api/progress", {
+      method: "PUT",
       data: {
         readingId: reading.id,
         positionSec: 0,
@@ -170,7 +211,7 @@ test.describe.serial("deployed storybook", () => {
         completed: false,
       },
     });
-    expect(resetProgress.status()).toBe(200);
+    expect(resetProgress.status).toBe(200);
     await page.evaluate(
       (readingId) => {
         localStorage.removeItem(`qeseh-progress:${readingId}`);
@@ -224,7 +265,8 @@ test.describe.serial("deployed storybook", () => {
     // Let the player flush its last checkpoint, then remove test residue from “continue”.
     await page.goto("/");
     await page.waitForTimeout(250);
-    const completeProgress = await page.request.put("/api/progress", {
+    const completeProgress = await authenticatedRequest(page, "/api/progress", {
+      method: "PUT",
       data: {
         readingId: reading.id,
         positionSec: 0,
@@ -235,7 +277,7 @@ test.describe.serial("deployed storybook", () => {
         completed: true,
       },
     });
-    expect(completeProgress.status()).toBe(200);
+    expect(completeProgress.status).toBe(200);
   });
 
   test("authors, scans, aligns, narrates, previews, and publishes a story", async ({ page }) => {
@@ -403,15 +445,15 @@ test.describe.serial("deployed storybook", () => {
     await page.getByRole("button", { name: "انتشار برای کودک" }).click();
     await expect(page.getByText("این کتاب در حالت کودک دیده می‌شود")).toBeVisible();
 
-    const createdBookResponse = await page.request.get(`/api/books/${createdBookId}`);
-    expect(createdBookResponse.status()).toBe(200);
-    const createdBook = (await createdBookResponse.json()) as {
+    const createdBookResponse = await authenticatedRequest(page, `/api/books/${createdBookId}`);
+    expect(createdBookResponse.status).toBe(200);
+    const createdBook = responseJson<{
       id: string;
       readings: Array<{ id: string; audioUrl: string }>;
-    };
-    const savedAudio = await page.request.get(createdBook.readings[0].audioUrl);
-    expect(savedAudio.status()).toBe(200);
-    const savedWav = Buffer.from(await savedAudio.body());
+    }>(createdBookResponse);
+    const savedAudio = await authenticatedRequest(page, createdBook.readings[0].audioUrl);
+    expect(savedAudio.status).toBe(200);
+    const savedWav = Buffer.from(savedAudio.body);
     let peak = 0;
     for (let offset = 44; offset + 1 < savedWav.length; offset += 2) {
       peak = Math.max(peak, Math.abs(savedWav.readInt16LE(offset)) / 0x8000);

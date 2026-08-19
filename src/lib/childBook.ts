@@ -251,7 +251,10 @@ export function progressSpreadIndex(
       : Number.isInteger(progress.spreadIndex)
         ? (progress.spreadIndex as number)
         : legacySpreadIndexForPage(progress.pageIndex, pageMode, spreads);
-  return Math.max(0, Math.min(candidate, Math.max(0, spreads.length - 1)));
+  // Older local caches and partial rolling-deployment DTOs can lack a usable
+  // numeric index. Never let that turn a reader counter or page-flip target into NaN.
+  const safeCandidate = Number.isFinite(candidate) ? candidate : 0;
+  return Math.max(0, Math.min(safeCandidate, Math.max(0, spreads.length - 1)));
 }
 
 /** Inverse of the IMAGE-only compatibility index, used for pre-V2 local/server checkpoints. */

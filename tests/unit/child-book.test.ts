@@ -174,3 +174,13 @@ test("restores by stable spread id before any legacy page index", () => {
     1,
   );
 });
+
+test("falls back to the first spread when a legacy checkpoint has no numeric index", () => {
+  const spreads = compileChildSpreads({
+    pages: [{ id: "a", index: 0, imageUrl: "/a" }],
+  });
+  assert.equal(
+    progressSpreadIndex({ pageIndex: Number.NaN }, spreads, "SINGLE_PAGE"),
+    0,
+  );
+});

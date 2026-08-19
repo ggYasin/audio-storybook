@@ -9,9 +9,49 @@ export type AppChange = {
  * Human-facing release metadata. Keep this version aligned with package.json and prepend a
  * changelog entry before every commit; AGENTS.md documents the repository commit contract.
  */
-export const APP_VERSION = "3.0.1";
+export const APP_VERSION = "3.0.6";
 
 export const APP_CHANGELOG: readonly AppChange[] = [
+  {
+    version: "3.0.6",
+    date: "۱۴۰۵/۰۵/۲۸",
+    title: "ورق‌زدن پایدارتر",
+    changes: [
+      "انیمیشن ورق‌زدن اکنون شمارهٔ واقعی صفحه را درست می‌خواند و شمارندهٔ قصه خراب نمی‌شود",
+    ],
+  },
+  {
+    version: "3.0.5",
+    date: "۱۴۰۵/۰۵/۲۸",
+    title: "بازگشت مطمئن به صفحهٔ قصه",
+    changes: [
+      "اگر دادهٔ قدیمیِ ادامهٔ قصه ناقص باشد، کودک با صفحهٔ اول بازمی‌گردد و صفحهٔ خواندن خراب نمی‌شود",
+    ],
+  },
+  {
+    version: "3.0.4",
+    date: "۱۴۰۵/۰۵/۲۸",
+    title: "آزمون ایمن API در مرورگر",
+    changes: [
+      "آزمون‌های مرورگر با همان نشست امن کاربر، دسترسی‌های کتابخانه را نیز بررسی می‌کنند",
+    ],
+  },
+  {
+    version: "3.0.3",
+    date: "۱۴۰۵/۰۵/۲۸",
+    title: "بررسی واقعی نشست مدیر",
+    changes: [
+      "آزمون مرورگر با نشست واقعی مدیر، مرز امن مدیریت سامانه و فضای خانوادگی را بررسی می‌کند",
+    ],
+  },
+  {
+    version: "3.0.2",
+    date: "۱۴۰۵/۰۵/۲۸",
+    title: "آزمون کامل مسیر مدیر سامانه",
+    changes: [
+      "آزمون مرورگر اکنون ورود مدیر سامانه و ورود موقتِ ثبت‌شونده به فضای خانوادگی را نیز بررسی می‌کند",
+    ],
+  },
   {
     version: "3.0.1",
     date: "۱۴۰۵/۰۵/۲۸",

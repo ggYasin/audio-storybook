@@ -13,6 +13,7 @@ test("RTL engine mapping opens at the final engine pair and moves backwards to a
   assert.equal(spreadForEnginePage(6, 4), 0);
   assert.equal(spreadForEnginePage(4, 4), 1);
   assert.equal(spreadForEnginePage(0, 4), 3);
+  assert.equal(spreadForEnginePage(Number.NaN, 4), 3);
 });
 
 test("pinned page-flip build is lifecycle-patched and has no perpetual frame loop", () => {
