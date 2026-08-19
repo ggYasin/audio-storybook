@@ -4,7 +4,7 @@ A Persian-first, fully-RTL, installable **web app**. A parent scans a physical b
 family narrator, reviews the page timing, and publishes it to a landscape-only child library. The
 child sees a fixed open-book canvas with real RTL page folds synchronized to the audio.
 
-Single-owner · server-backed · revisioned offline story packages. See
+Multi-tenant · server-backed · revisioned offline story packages. See
 [`docs/requirements.md`](./docs/requirements.md) for product behavior and
 [`docs/design.md`](./docs/design.md) for the visual design + Persian glossary.
 
@@ -15,7 +15,7 @@ Single-owner · server-backed · revisioned offline story packages. See
 | Framework | **Next.js 16** (App Router) + React 19 + TypeScript |
 | Database | **PostgreSQL 18** via **Prisma 7** and the `pg` driver |
 | Media | Stored on the **server filesystem**, streamed through an **authenticated** route |
-| Auth | Single username/password → signed **httpOnly cookie** (`jose`, HS256) |
+| Auth | Database users + tenant RBAC + revocable **httpOnly sessions** (`jose`, HS256) |
 | Styling | **Tailwind CSS**, RTL logical properties, design tokens from `design.md` |
 | Fonts | **Vazirmatn** + **Baloo Bhaijaan 2**, shipped locally (no CDN — reachable from Iran) |
 | Server state | **TanStack Query** · Validation: **Zod** · Icons: **lucide-react** |
@@ -47,8 +47,9 @@ pnpm db:seed            # optional: browsable demo (4 groups, a book, a reading)
 pnpm dev                # http://localhost:3000
 ```
 
-Sign in with the credentials from `.env` (development defaults: `parent` / `changeme` — change
-these outside local development).
+Sign in with the bootstrap credentials from `.env` (development defaults: `parent` / `changeme`).
+The first account owns the migrated/default workspace and can open the platform console at
+`/admin`. Configure separate `SUPERADMIN_*` credentials in production.
 
 ## Configuration (`.env`)
 
@@ -62,10 +63,13 @@ these outside local development).
 | `DB_POOL_MAX` | Maximum application pool size; defaults to `10`. |
 | `PERSISTENT_STORAGE_PATH` | Directory for durable media. Defaults to `./data` locally and `/storage` in production. |
 | `MEDIA_ROOT` | Optional media directory override. If unset, derived as `$PERSISTENT_STORAGE_PATH/media`. |
-| `APP_USERNAME` | The single owner's username. |
-| `APP_PASSWORD` | Owner password (plain; hashed in memory). Use for simple setups. |
-| `APP_PASSWORD_HASH` | Alternative to `APP_PASSWORD`: a scrypt hash (`scrypt:salt:hash`). Preferred in production. |
-| `SESSION_SECRET` | **Required.** Long random string signing the session cookie. |
+| `APP_USERNAME` | Backward-compatible username for bootstrapping the legacy/default workspace owner. |
+| `APP_PASSWORD` | Bootstrap owner password. It is persisted as a salted hash after first use. |
+| `APP_PASSWORD_HASH` | Alternative bootstrap scrypt hash (`scrypt:salt:hash`). Preferred over plaintext. |
+| `SUPERADMIN_USERNAME` | Optional dedicated platform-administrator bootstrap username. |
+| `SUPERADMIN_PASSWORD` | Dedicated platform-administrator bootstrap password. |
+| `SUPERADMIN_PASSWORD_HASH` | Alternative dedicated platform-administrator scrypt hash. |
+| `SESSION_SECRET` | Long random session-signing secret. Required outside the container; the container generates and persists one if omitted. |
 
 PostgreSQL and `data/media/` are both durable state and must be backed up. Local media is
 gitignored.
@@ -125,6 +129,13 @@ runs `prisma migrate deploy`, optionally seeds when `SEED_DATABASE=true`, then s
 - **RTL everywhere.** `dir="rtl"` at the root; the seek/scrub bars are the deliberate LTR
   exception (elapsed left, total right). All user-facing digits render as Persian numerals at the
   presentation layer only (`src/lib/persian.ts`) — stored data stays ASCII.
+- **Tenant isolation.** Every content row and new media path is tenant-owned. The active tenant is
+  derived from a revalidated server-side session, never a request header or object identifier.
+  Tenant-qualified foreign keys reject cross-tenant graphs in PostgreSQL, and browser-private
+  caches are cleared on workspace switches.
+- **Explicit administration.** `/admin` is a separate platform control plane for tenant lifecycle,
+  plans, quotas, users, invitations, sessions, audit history, and short-lived visible
+  impersonation. Platform status alone never grants silent access to family content.
 - **A spread is the stable reading unit.** A single-page book pairs right/left page slots (including
   explicit alignment blanks); a double-spread book places one wide scan in a full spread. Audio
   cues and playback progress reference stable spread IDs rather than fragile array positions.
@@ -156,4 +167,5 @@ Child: `/` (A1 groups) · `/g/[id]` (A2 bookshelf) · `/b/[id]` (A3 reader picke
 Parent: `/parent` (B1 dashboard) · `/parent/g/[id]` (B2 books) · `/parent/b/[id]` (B3 edit) ·
 `/parent/b/[id]/capture` (batch scan/re-edit) · `/parent/b/[id]/preview` (canonical child preview) ·
 `/parent/b/[id]/readings` (B4) · `/parent/b/[id]/readings/new` (B5 3-stage flow) ·
-`/parent/readers` (B6) · `/parent/settings` (B8). Plus `/login`.
+`/parent/readers` (B6) · `/parent/settings` (B8). Platform administration: `/admin`. Public account
+entry points: `/login`, invitation acceptance, and password reset.

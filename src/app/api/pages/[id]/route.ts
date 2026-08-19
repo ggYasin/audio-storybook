@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { notDeleted, orderedTransaction, prisma } from "@/lib/db";
-import { ApiError, ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { ApiError, ok, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import {
   deleteMedia,
   mediaUrl,
@@ -12,6 +12,12 @@ import {
 import { rebuildBookSpreads } from "@/lib/spreads";
 import { assertBookRevision, expectedRevision, revisionHeaders } from "@/lib/revisions";
 import { captureEditRecipeSchema } from "@/lib/validation";
+import { requireTenantAccess } from "@/lib/tenant-api";
+import {
+  deleteAccountedTenantMedia,
+  tenantMediaPathsByteSize,
+} from "@/lib/media-quota";
+import { reserveTenantStorage } from "@/lib/tenancy";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -41,12 +47,13 @@ function serializeEditablePage(page: {
 }
 
 export async function GET(_req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess();
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const page = await prisma.page.findFirst({
-      where: { id, kind: "IMAGE", book: { ...notDeleted } },
+      where: { id, tenantId, kind: "IMAGE", book: { tenantId, ...notDeleted } },
       include: { book: true },
     });
     if (!page) return jsonError(NOT_FOUND, 404);
@@ -61,14 +68,15 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 // PATCH /api/pages/[id] — replace only this logical page's rendition/edit recipe.
 // Pairing, stable ids, timing, and layoutRevision deliberately remain unchanged.
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   let processedImage: StoredPageImage | null = null;
   let originalPath: string | null = null;
   try {
     const { id } = await params;
     const initial = await prisma.page.findFirst({
-      where: { id, book: { ...notDeleted } },
+      where: { id, tenantId, book: { tenantId, ...notDeleted } },
       select: { bookId: true, kind: true },
     });
     if (!initial || initial.kind !== "IMAGE") return jsonError(NOT_FOUND, 404);
@@ -94,18 +102,33 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       }
     }
 
-    const stagedProcessed = await saveProcessedPageImage(file);
+    const stagedProcessed = await saveProcessedPageImage(tenantId, file);
     processedImage = stagedProcessed;
-    if (original instanceof File) originalPath = await saveOriginalPageImage(original);
-    const committed = await orderedTransaction(`book-pages:${initial.bookId}`, async (tx) => {
+    if (original instanceof File) {
+      originalPath = await saveOriginalPageImage(tenantId, original);
+    }
+    const stagedBytes = await tenantMediaPathsByteSize(tenantId, [
+      stagedProcessed.imagePath,
+      stagedProcessed.thumbnailPath,
+      originalPath,
+    ]);
+    const committed = await orderedTransaction(
+      `tenant:${tenantId}:book-pages:${initial.bookId}`,
+      async (tx) => {
       const page = await tx.page.findFirst({
-        where: { id, kind: "IMAGE", book: { ...notDeleted } },
+        where: {
+          id,
+          tenantId,
+          kind: "IMAGE",
+          book: { tenantId, ...notDeleted },
+        },
         include: { book: true },
       });
       if (!page) return null;
       assertBookRevision(page.book.contentRevision, expected);
+      await reserveTenantStorage(tx, tenantId, stagedBytes);
       const updatedPage = await tx.page.update({
-        where: { id },
+        where: { id, tenantId },
         data: {
           imagePath: stagedProcessed.imagePath,
           ...(originalPath ? { originalImagePath: originalPath } : {}),
@@ -123,7 +146,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         },
       });
       const book = await tx.book.update({
-        where: { id: page.bookId },
+        where: { id: page.bookId, tenantId },
         data: { contentRevision: { increment: 1 } },
       });
       return {
@@ -135,12 +158,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
           page.thumbnailPath,
         ].filter((path): path is string => Boolean(path)),
       };
-    });
+      },
+    );
     if (!committed) {
       await Promise.all([
-        deleteMedia(processedImage.imagePath),
-        deleteMedia(processedImage.thumbnailPath),
-        deleteMedia(originalPath),
+        deleteMedia(tenantId, processedImage.imagePath),
+        deleteMedia(tenantId, processedImage.thumbnailPath),
+        deleteMedia(tenantId, originalPath),
       ]);
       return jsonError(NOT_FOUND, 404);
     }
@@ -148,16 +172,19 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     // successfully committed media.
     processedImage = null;
     originalPath = null;
-    await Promise.all([...new Set(committed.oldPaths)].map((path) => deleteMedia(path)));
-    const page = await prisma.page.findUniqueOrThrow({ where: { id }, include: { book: true } });
+    await deleteAccountedTenantMedia(tenantId, committed.oldPaths);
+    const page = await prisma.page.findFirstOrThrow({
+      where: { id, tenantId },
+      include: { book: true },
+    });
     return ok(serializeEditablePage(page), {
       headers: revisionHeaders(committed.book.contentRevision),
     });
   } catch (error) {
     await Promise.all([
-      deleteMedia(processedImage?.imagePath),
-      deleteMedia(processedImage?.thumbnailPath),
-      deleteMedia(originalPath),
+      deleteMedia(tenantId, processedImage?.imagePath),
+      deleteMedia(tenantId, processedImage?.thumbnailPath),
+      deleteMedia(tenantId, originalPath),
     ]);
     return handleError(error);
   }
@@ -165,25 +192,31 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
 // DELETE /api/pages/[id] — remove a page image and re-compact the remaining page indices.
 export async function DELETE(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
-    const initial = await prisma.page.findUnique({ where: { id }, select: { bookId: true } });
+    const initial = await prisma.page.findFirst({
+      where: { id, tenantId },
+      select: { bookId: true },
+    });
     if (!initial) return jsonError(NOT_FOUND, 404);
     const queryRevision = req.nextUrl.searchParams.get("expectedRevision");
     const expected = expectedRevision(req, queryRevision ? Number(queryRevision) : undefined);
 
-    const removed = await orderedTransaction(`book-pages:${initial.bookId}`, async (tx) => {
-      const page = await tx.page.findUnique({ where: { id } });
+    const removed = await orderedTransaction(`tenant:${tenantId}:book-pages:${initial.bookId}`, async (tx) => {
+      const page = await tx.page.findFirst({ where: { id, tenantId } });
       if (!page) return null;
       if (page.blankRole === "PADDING") {
         throw new ApiError("صفحهٔ تکمیل‌کننده به‌صورت خودکار مدیریت می‌شود.", 422);
       }
-      const book = await tx.book.findUniqueOrThrow({ where: { id: page.bookId } });
+      const book = await tx.book.findFirstOrThrow({
+        where: { id: page.bookId, tenantId },
+      });
       assertBookRevision(book.contentRevision, expected);
-      await tx.page.delete({ where: { id } });
-      await rebuildBookSpreads(tx, page.bookId);
+      await tx.page.delete({ where: { id, tenantId } });
+      await rebuildBookSpreads(tx, tenantId, page.bookId);
       return {
         paths: [page.imagePath, page.originalImagePath, page.thumbnailPath].filter(
           (path): path is string => Boolean(path),
@@ -193,8 +226,10 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
     });
     if (!removed) return jsonError(NOT_FOUND, 404);
 
-    await Promise.all([...new Set(removed.paths)].map((path) => deleteMedia(path)));
-    const book = await prisma.book.findUniqueOrThrow({ where: { id: removed.bookId } });
+    await deleteAccountedTenantMedia(tenantId, removed.paths);
+    const book = await prisma.book.findFirstOrThrow({
+      where: { id: removed.bookId, tenantId },
+    });
     return ok(
       { ok: true, layoutRevision: book.layoutRevision, contentRevision: book.contentRevision },
       { headers: revisionHeaders(book.contentRevision) },

@@ -154,14 +154,15 @@ export function assertReadyCueTimeline(
  */
 export async function rebuildBookSpreads(
   tx: Tx,
+  tenantId: string,
   bookId: string,
   options: { order?: string[]; structural?: boolean } = {},
 ): Promise<{ layoutRevision: number; contentRevision: number }> {
-  const book = await tx.book.findUniqueOrThrow({ where: { id: bookId } });
+  const book = await tx.book.findFirstOrThrow({ where: { id: bookId, tenantId } });
   const structural = options.structural ?? true;
   const nextLayoutRevision = book.layoutRevision + (structural ? 1 : 0);
   const existingPages = await tx.page.findMany({
-    where: { bookId },
+    where: { tenantId, bookId },
     orderBy: { index: "asc" },
   });
   const editable = existingPages.filter((page) => page.blankRole !== "PADDING");
@@ -177,11 +178,14 @@ export async function rebuildBookSpreads(
       .map((page, index) => [page.id, index]),
   );
 
-  await tx.page.deleteMany({ where: { bookId, blankRole: "PADDING" } });
+  await tx.page.deleteMany({ where: { tenantId, bookId, blankRole: "PADDING" } });
   const parkingOffset =
     Math.max(-1, ...existingPages.map((page) => page.index)) + editable.length + 10;
   for (const [index, page] of editable.entries()) {
-    await tx.page.update({ where: { id: page.id }, data: { index: parkingOffset + index } });
+    await tx.page.update({
+      where: { id: page.id, tenantId },
+      data: { index: parkingOffset + index },
+    });
   }
 
   let padding: (typeof editable)[number] | null = null;
@@ -189,6 +193,7 @@ export async function rebuildBookSpreads(
     padding = await tx.page.create({
       data: {
         id: `pad_${randomUUID().replaceAll("-", "")}`,
+        tenantId,
         bookId,
         index: parkingOffset + editable.length + 1,
         kind: "BLANK",
@@ -202,11 +207,11 @@ export async function rebuildBookSpreads(
   const materialized = padding ? [...ordered, padding] : ordered;
   const compiled = compileSpreadLayout(book.pageMode, materialized, padding?.id);
   const existingSpreads = await tx.bookSpread.findMany({
-    where: { bookId },
+    where: { tenantId, bookId },
     include: { pages: { orderBy: { index: "asc" } } },
   });
   const playbackProgress = await tx.playbackProgress.findMany({
-    where: { reading: { bookId } },
+    where: { tenantId, reading: { tenantId, bookId } },
     select: { id: true, spreadId: true, pageIndex: true },
   });
   const previousSpreadById = new Map(
@@ -256,7 +261,7 @@ export async function rebuildBookSpreads(
 
   for (const [index, spread] of existingSpreads.entries()) {
     await tx.bookSpread.update({
-      where: { id: spread.id },
+      where: { id: spread.id, tenantId },
       data: { index: existingSpreads.length + compiled.length + index + 10 },
     });
   }
@@ -273,8 +278,11 @@ export async function rebuildBookSpreads(
     const signature = spreadSignature(desired.items.map((item) => item.id));
     const reuse = reusable.get(signature);
     const spread = reuse
-      ? await tx.bookSpread.update({ where: { id: reuse.id }, data: { index: spreadIndex } })
-      : await tx.bookSpread.create({ data: { bookId, index: spreadIndex } });
+      ? await tx.bookSpread.update({
+          where: { id: reuse.id, tenantId },
+          data: { index: spreadIndex },
+        })
+      : await tx.bookSpread.create({ data: { tenantId, bookId, index: spreadIndex } });
     keptSpreadIds.add(spread.id);
     nextProgressSpreads.push({
       id: spread.id,
@@ -288,7 +296,7 @@ export async function rebuildBookSpreads(
 
     for (const item of desired.items) {
       await tx.page.update({
-        where: { id: item.id },
+        where: { id: item.id, tenantId },
         data: { spreadId: spread.id, side: item.side, index: pageIndex++ },
       });
     }
@@ -299,7 +307,7 @@ export async function rebuildBookSpreads(
   for (const progress of progressSnapshots) {
     const location = remapPlaybackProgressLocation(progress, nextProgressSpreads);
     await tx.playbackProgress.update({
-      where: { id: progress.id },
+      where: { id: progress.id, tenantId },
       data: {
         spreadId: location.spreadId,
         pageIndex: location.pageIndex,
@@ -310,7 +318,9 @@ export async function rebuildBookSpreads(
 
   const obsolete = existingSpreads.filter((spread) => !keptSpreadIds.has(spread.id));
   if (obsolete.length > 0) {
-    await tx.bookSpread.deleteMany({ where: { id: { in: obsolete.map((spread) => spread.id) } } });
+    await tx.bookSpread.deleteMany({
+      where: { tenantId, id: { in: obsolete.map((spread) => spread.id) } },
+    });
   }
 
   const newImageOrdinalByOldOrdinal = new Map<number, number>();
@@ -320,7 +330,7 @@ export async function rebuildBookSpreads(
       const oldOrdinal = oldImageOrdinal.get(page.id);
       if (oldOrdinal !== undefined) newImageOrdinalByOldOrdinal.set(oldOrdinal, newOrdinal);
     });
-  await remapBookSyncPoints(tx, bookId, (oldIndex) =>
+  await remapBookSyncPoints(tx, tenantId, bookId, (oldIndex) =>
     newImageOrdinalByOldOrdinal.get(oldIndex) ?? null,
   );
 
@@ -329,7 +339,7 @@ export async function rebuildBookSpreads(
   }
 
   const updated = await tx.book.update({
-    where: { id: bookId },
+    where: { id: bookId, tenantId },
     data: {
       layoutRevision: { increment: 1 },
       contentRevision: { increment: 1 },
@@ -350,9 +360,13 @@ function sideRank(side: "RIGHT" | "LEFT" | "FULL"): number {
   return side === "RIGHT" ? 0 : side === "LEFT" ? 1 : 2;
 }
 
-export async function refreshBookPublicationStatus(tx: Tx, bookId: string): Promise<void> {
-  const book = await tx.book.findUniqueOrThrow({
-    where: { id: bookId },
+export async function refreshBookPublicationStatus(
+  tx: Tx,
+  tenantId: string,
+  bookId: string,
+): Promise<void> {
+  const book = await tx.book.findFirstOrThrow({
+    where: { id: bookId, tenantId },
     include: {
       _count: { select: { spreads: true } },
       readings: {
@@ -365,7 +379,7 @@ export async function refreshBookPublicationStatus(tx: Tx, bookId: string): Prom
     book._count.spreads > 0 &&
     book.readings.some((reading) => reading.timedLayoutRevision === book.layoutRevision);
   await tx.book.update({
-    where: { id: bookId },
+    where: { id: bookId, tenantId },
     data: { publicationStatus: publishable ? "PUBLISHED" : "DRAFT" },
   });
 }

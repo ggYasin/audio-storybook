@@ -43,8 +43,240 @@ enum ReadingTimingStatus {
   NEEDS_REVIEW
 }
 
-// The single owner account's mutable credential. The initial password remains configured through
-// the environment; once changed in Settings, only this scrypt hash is used.
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum TenantPlan {
+  FREE
+  STANDARD
+  PREMIUM
+  ENTERPRISE
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+enum AuditOutcome {
+  SUCCESS
+  DENIED
+  FAILED
+}
+
+// A tenant is an isolated family/library workspace. Quota counters are maintained transactionally
+// so an upload can reserve capacity before any bytes are written to persistent storage.
+model Tenant {
+  id                  String                @id @default(cuid())
+  slug                String                @unique
+  name                String
+  status              TenantStatus          @default(ACTIVE)
+  plan                TenantPlan            @default(FREE)
+  maxMembers          Int                   @default(5)
+  maxBooks            Int                   @default(100)
+  maxStorageBytes     BigInt                @default(1073741824)
+  storageUsedBytes    BigInt                @default(0)
+  internalNotes       String?
+  suspendedReason     String?
+  suspendedAt         DateTime?             @db.Timestamptz(3)
+  archivedAt          DateTime?             @db.Timestamptz(3)
+  memberships         TenantMembership[]
+  sessions            AuthSession[]
+  invitations         TenantInvitation[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]
+  usageSnapshots      TenantUsageSnapshot[]
+  groups              Group[]
+  books               Book[]
+  spreads             BookSpread[]
+  pages               Page[]
+  readers             ReaderProfile[]
+  readings            Reading[]
+  syncPoints          SyncPoint[]
+  spreadCues          SpreadCue[]
+  playbackProgress    PlaybackProgress[]
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([plan, createdAt(sort: Desc)])
+}
+
+model User {
+  id                    String               @id @default(cuid())
+  username              String
+  normalizedUsername    String               @unique
+  displayName           String
+  passwordHash          String
+  status                UserStatus           @default(ACTIVE)
+  isSuperAdmin          Boolean              @default(false)
+  sessionVersion        Int                  @default(1)
+  lastLoginAt           DateTime?            @db.Timestamptz(3)
+  passwordChangedAt     DateTime?            @db.Timestamptz(3)
+  deletedAt             DateTime?            @db.Timestamptz(3)
+  memberships           TenantMembership[]
+  sessions              AuthSession[]        @relation("SessionUser")
+  actorSessions         AuthSession[]        @relation("SessionActor")
+  invitationsCreated    TenantInvitation[]   @relation("InvitationCreator")
+  invitationsAccepted   TenantInvitation[]   @relation("InvitationAcceptor")
+  resetTokens           PasswordResetToken[] @relation("ResetUser")
+  resetTokensCreated    PasswordResetToken[] @relation("ResetCreator")
+  auditLogs             AuditLog[]           @relation("AuditActor")
+  auditEffectiveActions AuditLog[]           @relation("AuditEffectiveUser")
+  createdAt             DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([isSuperAdmin, status])
+}
+
+model TenantMembership {
+  id        String           @id @default(cuid())
+  tenantId  String
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      MembershipRole   @default(VIEWER)
+  status    MembershipStatus @default(ACTIVE)
+  joinedAt  DateTime         @default(now()) @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@unique([tenantId, userId])
+  @@index([tenantId, status, role])
+  @@index([userId, status])
+}
+
+// Server-side session records make individual device revocation possible. The JWT carries only
+// the id and signed identity/tenant snapshot; this row and current RBAC state remain authoritative.
+model AuthSession {
+  id             String    @id
+  userId         String
+  user           User      @relation("SessionUser", fields: [userId], references: [id], onDelete: Cascade)
+  activeTenantId String?
+  activeTenant   Tenant?   @relation(fields: [activeTenantId], references: [id], onDelete: Cascade)
+  actorUserId    String?
+  actorUser      User?     @relation("SessionActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  sessionVersion Int
+  expiresAt      DateTime  @db.Timestamptz(3)
+  lastSeenAt     DateTime  @default(now()) @db.Timestamptz(3)
+  ipAddress      String?
+  userAgent      String?
+  revokedAt      DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([activeTenantId, revokedAt])
+  @@index([actorUserId])
+}
+
+model TenantInvitation {
+  id                 String           @id @default(cuid())
+  tenantId           String
+  tenant             Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  email              String?
+  normalizedEmail    String?
+  invitedUsername    String?
+  invitedDisplayName String?
+  role               MembershipRole   @default(VIEWER)
+  status             InvitationStatus @default(PENDING)
+  tokenHash          String           @unique
+  expiresAt          DateTime         @db.Timestamptz(3)
+  invitedByUserId    String
+  invitedBy          User             @relation("InvitationCreator", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+  acceptedByUserId   String?
+  acceptedBy         User?            @relation("InvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  acceptedAt         DateTime?        @db.Timestamptz(3)
+  revokedAt          DateTime?        @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([tenantId, status, createdAt(sort: Desc)])
+  @@index([normalizedEmail, status])
+}
+
+model PasswordResetToken {
+  id              String    @id @default(cuid())
+  tenantId        String
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User      @relation("ResetUser", fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash       String    @unique
+  expiresAt       DateTime  @db.Timestamptz(3)
+  createdByUserId String
+  createdBy       User      @relation("ResetCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  usedAt          DateTime? @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([tenantId, userId, createdAt(sort: Desc)])
+  @@index([userId, expiresAt])
+}
+
+model AuditLog {
+  id              String       @id @default(cuid())
+  tenantId        String?
+  tenant          Tenant?      @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actorUserId     String?
+  actor           User?        @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  effectiveUserId String?
+  effectiveUser   User?        @relation("AuditEffectiveUser", fields: [effectiveUserId], references: [id], onDelete: SetNull)
+  action          String
+  outcome         AuditOutcome @default(SUCCESS)
+  requestId       String?
+  targetType      String
+  targetId        String?
+  metadata        Json?        @db.JsonB
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@index([outcome, createdAt(sort: Desc)])
+  @@index([requestId])
+  @@index([targetType, targetId])
+}
+
+model TenantUsageSnapshot {
+  id           String   @id @default(cuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  capturedDate DateTime @db.Date
+  memberCount  Int
+  bookCount    Int
+  storageBytes BigInt
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([tenantId, capturedDate])
+  @@index([capturedDate])
+}
+
+// Compatibility-only source for upgrades from the single-owner release. New authentication uses
+// User.passwordHash; this row is retained so rollback never destroys the previous credential.
 model AccountCredential {
   id           String   @id @default("owner")
   passwordHash String
@@ -55,6 +287,8 @@ model AccountCredential {
 // A named collection of books (گروه). Themed with a pastel "world" gradient.
 model Group {
   id        String    @id @default(cuid())
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name      String
   // Gradient key identifying the group's "world" theme (e.g. "night", "animals").
   theme     String    @default("night")
@@ -66,30 +300,36 @@ model Group {
   updatedAt DateTime  @updatedAt @db.Timestamptz(3)
   deletedAt DateTime? @db.Timestamptz(3)
 
+  @@unique([tenantId, id])
   @@index([sortOrder, createdAt], where: { deletedAt: null })
+  @@index([tenantId, sortOrder, createdAt], where: { deletedAt: null })
 }
 
 // A book (کتاب): name, description, cover, ordered pages. Page 1 = rightmost (RTL).
 model Book {
-  id          String    @id @default(cuid())
-  name        String
-  description String    @default("")
-  coverPath   String?
-  sortOrder   Int       @default(0)
-  groupId     String
-  group       Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  pageMode    BookPageMode         @default(SINGLE_PAGE)
-  layoutRevision Int               @default(1)
-  contentRevision Int              @default(1)
+  id                String                @id @default(cuid())
+  tenantId          String
+  tenant            Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name              String
+  description       String                @default("")
+  coverPath         String?
+  sortOrder         Int                   @default(0)
+  groupId           String
+  group             Group                 @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  pageMode          BookPageMode          @default(SINGLE_PAGE)
+  layoutRevision    Int                   @default(1)
+  contentRevision   Int                   @default(1)
   publicationStatus BookPublicationStatus @default(DRAFT)
-  pages       Page[]
-  spreads     BookSpread[]
-  readings    Reading[]
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
-  deletedAt   DateTime? @db.Timestamptz(3)
+  pages             Page[]
+  spreads           BookSpread[]
+  readings          Reading[]
+  createdAt         DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime?             @db.Timestamptz(3)
 
+  @@unique([tenantId, id])
   @@index([groupId])
+  @@index([tenantId, groupId])
   @@index([groupId, sortOrder], where: { deletedAt: null })
   @@index([updatedAt(sort: Desc), createdAt(sort: Desc)], where: { deletedAt: null })
 }
@@ -97,56 +337,66 @@ model Book {
 // The visible unit in child mode. A single-page book has RIGHT/LEFT slots; a photographed
 // double spread has one FULL slot which the reader clips into two animated leaves.
 model BookSpread {
-  id        String   @id @default(cuid())
+  id        String             @id @default(cuid())
+  tenantId  String
+  tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   bookId    String
-  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  book      Book               @relation(fields: [bookId], references: [id], onDelete: Cascade)
   index     Int
   pages     Page[]
   cues      SpreadCue[]
   progress  PlaybackProgress[]
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @db.Timestamptz(3)
 
   @@unique([bookId, index])
+  @@unique([tenantId, id])
   @@index([bookId])
+  @@index([tenantId, bookId])
 }
 
 // An ordered page image of a book. `index` is 0-based; index 0 = page ۱ (rightmost).
 model Page {
-  id        String   @id @default(cuid())
-  bookId    String
-  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  spreadId  String?
-  spread    BookSpread? @relation(fields: [spreadId], references: [id], onDelete: Restrict)
-  side      SpreadSide @default(RIGHT)
-  kind      PageKind   @default(IMAGE)
-  blankRole BlankRole?
-  imagePath String?
+  id                String      @id @default(cuid())
+  tenantId          String
+  tenant            Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bookId            String
+  book              Book        @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  spreadId          String?
+  spread            BookSpread? @relation(fields: [spreadId], references: [id], onDelete: Restrict)
+  side              SpreadSide  @default(RIGHT)
+  kind              PageKind    @default(IMAGE)
+  blankRole         BlankRole?
+  imagePath         String?
   originalImagePath String?
-  thumbnailPath String?
-  width     Int?
-  height    Int?
-  mimeType  String?
-  byteSize  Int?
-  checksum  String?
-  editRecipe Json?     @db.JsonB
-  gutterRatio Float?
-  processingVersion Int @default(1)
-  clientImportId String?
-  index     Int
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  thumbnailPath     String?
+  width             Int?
+  height            Int?
+  mimeType          String?
+  byteSize          Int?
+  checksum          String?
+  editRecipe        Json?       @db.JsonB
+  gutterRatio       Float?
+  processingVersion Int         @default(1)
+  clientImportId    String?
+  index             Int
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @db.Timestamptz(3)
 
   @@unique([bookId, index])
   @@unique([bookId, clientImportId])
   @@unique([spreadId, side])
+  @@unique([tenantId, id])
   @@index([bookId])
+  @@index([tenantId, bookId])
   @@index([spreadId])
 }
 
 // A person who reads (راوی): name + photo. Referenced by readings as «با صدای …».
 model ReaderProfile {
   id        String    @id @default(cuid())
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name      String
   photoPath String?
   sortOrder Int       @default(0)
@@ -155,29 +405,35 @@ model ReaderProfile {
   updatedAt DateTime  @updatedAt @db.Timestamptz(3)
   deletedAt DateTime? @db.Timestamptz(3)
 
+  @@unique([tenantId, id])
   @@index([sortOrder, createdAt], where: { deletedAt: null })
+  @@index([tenantId, sortOrder, createdAt], where: { deletedAt: null })
 }
 
 // A recording of a book (خوانش): audio file + reader + per-page sync points.
 model Reading {
-  id          String            @id @default(cuid())
-  bookId      String
-  book        Book              @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  readerId    String
-  reader      ReaderProfile     @relation(fields: [readerId], references: [id])
-  audioPath   String
+  id                  String              @id @default(cuid())
+  tenantId            String
+  tenant              Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bookId              String
+  book                Book                @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  readerId            String
+  reader              ReaderProfile       @relation(fields: [readerId], references: [id])
+  audioPath           String
   // Total playable duration in seconds (after trim).
-  durationSec Float             @default(0)
-  timedLayoutRevision Int       @default(1)
-  timingStatus ReadingTimingStatus @default(DRAFT)
-  syncPoints  SyncPoint[]
-  spreadCues  SpreadCue[]
-  progress    PlaybackProgress?
-  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime          @updatedAt @db.Timestamptz(3)
-  deletedAt   DateTime?         @db.Timestamptz(3)
+  durationSec         Float               @default(0)
+  timedLayoutRevision Int                 @default(1)
+  timingStatus        ReadingTimingStatus @default(DRAFT)
+  syncPoints          SyncPoint[]
+  spreadCues          SpreadCue[]
+  progress            PlaybackProgress?
+  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
+  deletedAt           DateTime?           @db.Timestamptz(3)
 
+  @@unique([tenantId, id])
   @@index([bookId])
+  @@index([tenantId, bookId])
   @@index([readerId])
   @@index([bookId, createdAt], where: { deletedAt: null })
   @@index([readerId, createdAt], where: { deletedAt: null })
@@ -186,52 +442,64 @@ model Reading {
 // Canonical timing contract: exactly one timestamp for every visible spread in a READY reading.
 // Legacy SyncPoint rows stay during the compatibility release.
 model SpreadCue {
-  id          String     @id @default(cuid())
-  readingId   String
-  reading     Reading    @relation(fields: [readingId], references: [id], onDelete: Cascade)
-  spreadId    String?
-  spread      BookSpread? @relation(fields: [spreadId], references: [id], onDelete: SetNull)
-  timeSec     Float
+  id                  String      @id @default(cuid())
+  tenantId            String
+  tenant              Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  readingId           String
+  reading             Reading     @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  spreadId            String?
+  spread              BookSpread? @relation(fields: [spreadId], references: [id], onDelete: SetNull)
+  timeSec             Float
   spreadIndexSnapshot Int
-  spreadSignature String
-  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+  spreadSignature     String
+  createdAt           DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime    @updatedAt @db.Timestamptz(3)
 
   @@unique([readingId, spreadId])
+  @@unique([tenantId, id])
   @@index([readingId])
+  @@index([tenantId, readingId])
   @@index([spreadId])
 }
 
 // One timestamp per page for a reading: when to turn to page `pageIndex`.
 model SyncPoint {
-  id         String   @id @default(cuid())
-  readingId  String
-  reading    Reading  @relation(fields: [readingId], references: [id], onDelete: Cascade)
-  pageIndex  Int
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  readingId String
+  reading   Reading  @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  pageIndex Int
   // Seconds from the (trimmed) start of the audio at which this page should appear.
-  timeSec    Float
-  createdAt  DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  timeSec   Float
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([readingId, pageIndex])
+  @@unique([tenantId, id])
   @@index([readingId])
+  @@index([tenantId, readingId])
 }
 
 // The most recent listening position is saved automatically. This is intentionally
 // a single-family state rather than a child-facing profile or history system.
 model PlaybackProgress {
-  id          String   @id @default(cuid())
-  readingId   String   @unique
-  reading     Reading  @relation(fields: [readingId], references: [id], onDelete: Cascade)
-  positionSec Float    @default(0)
-  pageIndex   Int      @default(0)
-  spreadId    String?
-  spread      BookSpread? @relation(fields: [spreadId], references: [id], onDelete: SetNull)
-  layoutRevision Int   @default(1)
-  completed   Boolean  @default(false)
-  createdAt   DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  id             String      @id @default(cuid())
+  tenantId       String
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  readingId      String      @unique
+  reading        Reading     @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  positionSec    Float       @default(0)
+  pageIndex      Int         @default(0)
+  spreadId       String?
+  spread         BookSpread? @relation(fields: [spreadId], references: [id], onDelete: SetNull)
+  layoutRevision Int         @default(1)
+  completed      Boolean     @default(false)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
 
+  @@unique([tenantId, id])
   @@index([updatedAt(sort: Desc)], where: { completed: false })
+  @@index([tenantId, updatedAt(sort: Desc)], where: { completed: false })
   @@index([spreadId])
 }

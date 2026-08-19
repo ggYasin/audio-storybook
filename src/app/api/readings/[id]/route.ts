@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { prisma, notDeleted, serializableTransaction } from "@/lib/db";
-import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { ok, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { readingUpdateSchema } from "@/lib/validation";
 import { serializeReadingDetail } from "@/lib/reading-serialize";
 import { readingDetailInclude } from "@/lib/book-query";
@@ -12,17 +12,19 @@ import {
 } from "@/lib/cues";
 import { assertBookRevision, expectedRevision } from "@/lib/revisions";
 import { refreshBookPublicationStatus } from "@/lib/spreads";
+import { requireTenantAccess } from "@/lib/tenant-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // GET /api/readings/[id] — reading detail with sync points (for player + editors).
 export async function GET(_req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess();
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const reading = await prisma.reading.findFirst({
-      where: { id, ...notDeleted },
+      where: { id, tenantId, ...notDeleted },
       include: readingDetailInclude,
     });
     if (!reading) return jsonError(NOT_FOUND, 404);
@@ -35,8 +37,9 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 // PATCH /api/readings/[id] — update reader and/or sync points and/or duration (JSON).
 // Used by the timestamp editor («زمان صفحه‌ها») and reader reassignment.
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
@@ -45,7 +48,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
     const result = await serializableTransaction(async (tx) => {
       const current = await tx.reading.findFirst({
-        where: { id, ...notDeleted },
+        where: { id, tenantId, ...notDeleted },
         include: {
           spreadCues: true,
           book: {
@@ -62,7 +65,9 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       assertBookRevision(current.book.contentRevision, expected);
       if (
         data.readerId &&
-        !(await tx.readerProfile.findFirst({ where: { id: data.readerId, ...notDeleted } }))
+        !(await tx.readerProfile.findFirst({
+          where: { id: data.readerId, tenantId, ...notDeleted },
+        }))
       ) {
         return { kind: "reader-missing" as const };
       }
@@ -88,7 +93,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
           )
         : false;
       await tx.reading.update({
-        where: { id },
+        where: { id, tenantId },
         data: {
           ...(data.readerId ? { readerId: data.readerId } : {}),
           ...(data.durationSec !== undefined ? { durationSec: data.durationSec } : {}),
@@ -102,10 +107,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       });
       if (legacy) {
         // Replace the full sync-point set atomically.
-        await tx.syncPoint.deleteMany({ where: { readingId: id } });
+        await tx.syncPoint.deleteMany({ where: { tenantId, readingId: id } });
         if (legacy.length > 0) {
           await tx.syncPoint.createMany({
             data: legacy.map((sp) => ({
+              tenantId,
               readingId: id,
               pageIndex: sp.pageIndex,
               timeSec: sp.timeSec,
@@ -114,17 +120,17 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         }
       }
       if (submittedCues) {
-        await replaceSpreadCues(tx, id, current.book.spreads, submittedCues);
+        await replaceSpreadCues(tx, tenantId, id, current.book.spreads, submittedCues);
       }
       await tx.book.update({
-        where: { id: current.bookId },
+        where: { id: current.bookId, tenantId },
         data: { contentRevision: { increment: 1 } },
       });
-      await refreshBookPublicationStatus(tx, current.bookId);
+      await refreshBookPublicationStatus(tx, tenantId, current.bookId);
       return {
         kind: "ok" as const,
-        reading: await tx.reading.findUniqueOrThrow({
-          where: { id },
+        reading: await tx.reading.findFirstOrThrow({
+          where: { id, tenantId },
           include: readingDetailInclude,
         }),
       };
@@ -140,19 +146,25 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
 // DELETE /api/readings/[id] — soft delete.
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
-    const reading = await prisma.reading.findFirst({ where: { id, ...notDeleted } });
+    const reading = await prisma.reading.findFirst({
+      where: { id, tenantId, ...notDeleted },
+    });
     if (!reading) return jsonError(NOT_FOUND, 404);
     await serializableTransaction(async (tx) => {
-      await tx.reading.update({ where: { id }, data: { deletedAt: new Date() } });
+      await tx.reading.update({
+        where: { id, tenantId },
+        data: { deletedAt: new Date() },
+      });
       await tx.book.update({
-        where: { id: reading.bookId },
+        where: { id: reading.bookId, tenantId },
         data: { contentRevision: { increment: 1 } },
       });
-      await refreshBookPublicationStatus(tx, reading.bookId);
+      await refreshBookPublicationStatus(tx, tenantId, reading.bookId);
     });
     return ok({ ok: true });
   } catch (err) {

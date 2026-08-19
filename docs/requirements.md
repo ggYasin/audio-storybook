@@ -11,7 +11,7 @@ should appear, and explicitly publish it. A child then reads in a calm, landscap
 experience whose RTL page folds stay synchronized with that voice.
 
 - Persian-first, fully RTL, installable web app for phones and tablets.
-- One authenticated owner and one private family library; no public media URLs or sharing.
+- Multiple isolated family, school, or organization workspaces; no public media URLs or sharing.
 - PostgreSQL and private server media remain the source of truth.
 - Published stories can be downloaded as revisioned, read-only offline packages. Playback progress
   made offline is reconciled only when it is still based on the same server checkpoint/layout.
@@ -20,10 +20,30 @@ experience whose RTL page folds stay synchronized with that voice.
 
 - **Child mode (حالت کودک)** is the default and contains browse/play actions only.
 - **Parent mode (حالت والدین)** manages groups, books, scans, narrators, readings, timing, and
-  publication. Entry uses a one-digit arithmetic challenge as a child deterrent, not authentication.
-- The app itself requires the single owner's username/password and a signed, httpOnly session.
-- Every API and private media response requires authentication; only install metadata and health
-  assets are public.
+  publication for editors, tenant administrators, and owners. Entry uses a one-digit arithmetic
+  challenge as a child deterrent, not authentication. Viewers stay in the child/library surface.
+- **Platform administration** at `/admin` manages tenant lifecycle, plans, quotas, users, sessions,
+  invitations, audits, and explicit short-lived impersonation. Platform privilege alone never
+  grants silent access to tenant content.
+- A global database identity may belong to multiple tenants. A revocable, httpOnly session selects
+  exactly one active tenant; switching it clears browser-private caches and reloads the app.
+- Every domain/media request derives its tenant from the revalidated server session and applies
+  role authorization. Only login, invitation/reset entry, install metadata, and health are public.
+
+### 2.1 Tenant roles and lifecycle
+
+- `VIEWER` reads and downloads published child stories.
+- `EDITOR` also enters parent authoring and manages tenant content.
+- `ADMIN` also manages ordinary tenant members, invitations, and tenant-scoped sessions.
+- `OWNER` also controls ownership-sensitive tenant settings. The final active owner can never be
+  removed, suspended, or demoted.
+- Tenants are `ACTIVE`, `SUSPENDED`, or recoverably `ARCHIVED`. Suspended members can authenticate
+  to see the reason but cannot read private content; archived tenants disappear from selection.
+- Plans are administrative labels with explicit book/member/storage limits, not a hidden billing
+  system. Concurrent writes reserve capacity transactionally; lowering a quota does not destroy
+  existing data, but blocks new over-limit writes.
+- Sensitive lifecycle, role, invite, reset, session, quota, and impersonation actions append a
+  sanitized audit event. Token plaintext and credentials are never logged.
 
 ## 3. Canonical book model
 
@@ -116,6 +136,9 @@ offline-relevant book mutation. Stable IDs—not array indexes—are the identit
   cached while any package references it. A server revision change invalidates the old package.
 - Append/retry imports are idempotent per book/client item. Reorder accepts exactly the current set
   once. Mutations increment revisions and return enough state for clients to recover from `409`.
+- Cache Storage, IndexedDB package manifests, temporary uploads, and media namespaces are tenant
+  scoped. Switching tenant or starting/stopping impersonation purges private browser state and
+  performs a full navigation; auth/admin responses are never runtime-cached.
 
 ## 7. Localization, accessibility, and privacy
 
@@ -129,7 +152,7 @@ offline-relevant book mutation. Stable IDs—not array indexes—are the identit
 
 ## 8. Out of scope
 
-- Native Android/iOS binaries, public sharing, multi-owner/family accounts, child profiles, social
-  features, OCR/text extraction, and cloud AI processing.
+- Native Android/iOS binaries, public sharing, automated billing, outbound email delivery, child
+  profiles, social features, OCR/text extraction, and cloud AI processing.
 - Automatic curved-page dewarping is future work; this release provides perspective correction,
   gutter handling, local contrast/shadow cleanup, and manual controls.

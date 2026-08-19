@@ -172,7 +172,27 @@ Full-screen dark editor with a focused image stage and two tabs:
 - Image failure preserves the book frame and offers retry; audio failure preserves navigation and
   offers retry. Loading skeletons/spinners do not expose unvalidated child content.
 
-## 9. Persian terminology glossary
+## 9. Platform administration
+
+The `/admin` control plane retains the parent paper palette but uses a denser, summary-first layout
+for platform operators. It is responsive RTL and clearly distinct from tenant authoring.
+
+- The default view leads with current tenant/member/content/storage KPIs, then actionable risks
+  (suspensions, quota pressure, denied/failed security events), followed by recent tenants and audit.
+- Tenant and user directories support server-side search, meaningful filters, sort, pagination,
+  loading/empty/error/retry states, and mobile cards plus desktop tables.
+- Tenant detail groups lifecycle and plan, quota meters, members, pending invitations, sessions,
+  usage history, and tenant-filtered audit. Destructive controls name their target and require a
+  focused confirmation.
+- Invitation and reset links appear once in a copy-safe box. The interface warns the operator to
+  transfer them through a trusted channel.
+- Impersonation has a persistent high-contrast warning above every surface, expires after fifteen
+  minutes, disables credential/platform changes, purges tenant caches on both transitions, and has
+  a one-click exit.
+- Tenant administrators receive a smaller member/invitation surface in parent settings; plan,
+  quota, global user, and tenant-lifecycle controls remain platform-only.
+
+## 10. Persian terminology glossary
 
 | Concept | Persian UI term |
 |---|---|

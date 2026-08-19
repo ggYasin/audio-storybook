@@ -1,23 +1,25 @@
 import { NextRequest } from "next/server";
-import { ApiError, handleError, jsonError, NOT_FOUND, ok, requireAuth } from "@/lib/api";
+import { ApiError, handleError, jsonError, NOT_FOUND, ok } from "@/lib/api";
 import { bookDetailInclude } from "@/lib/book-query";
 import { notDeleted, orderedTransaction } from "@/lib/db";
 import { assertBookRevision, expectedRevision, revisionHeaders } from "@/lib/revisions";
 import { serializeBookDetail } from "@/lib/serialize";
 import { publishSchema } from "@/lib/validation";
+import { requireTenantAccess } from "@/lib/tenant-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const body = publishSchema.parse(await req.json().catch(() => ({})));
     const expected = expectedRevision(req, body.expectedRevision);
-    const book = await orderedTransaction(`book-pages:${id}`, async (tx) => {
+    const book = await orderedTransaction(`tenant:${tenantId}:book-pages:${id}`, async (tx) => {
       const current = await tx.book.findFirst({
-        where: { id, ...notDeleted },
+        where: { id, tenantId, ...notDeleted },
         include: {
           _count: { select: { spreads: true } },
           readings: {
@@ -35,7 +37,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         throw new ApiError("دست‌کم یک خوانش باید با چیدمان فعلی زمان‌بندی و تأیید شود.", 422);
       }
       return tx.book.update({
-        where: { id },
+        where: { id, tenantId },
         data:
           current.publicationStatus === "PUBLISHED"
             ? {}

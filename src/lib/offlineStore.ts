@@ -10,11 +10,17 @@ import {
 } from "./offline-policy";
 
 const DB_NAME = "qeseh-offline";
-const DB_VERSION = 2;
-export const MEDIA_CACHE_NAME = "offline-media-v2";
-export const API_CACHE_NAME = "api-data-v2";
-const LEGACY_CACHE_NAMES = ["offline-media-v1", "api-data-v1"] as const;
-const RUNTIME_API_CACHE_NAME = "api-runtime-v2";
+const DB_VERSION = 3;
+export const MEDIA_CACHE_NAME = "offline-media-v3";
+export const API_CACHE_NAME = "api-data-v3";
+const LEGACY_CACHE_NAMES = [
+  "offline-media-v1",
+  "api-data-v1",
+  "offline-media-v2",
+  "api-data-v2",
+  "api-runtime-v2",
+] as const;
+const RUNTIME_API_CACHE_NAME = "api-runtime-v3";
 
 /** Notify UI hooks that offline store data changed. */
 function notifyChange() {
@@ -83,9 +89,10 @@ function getDB() {
           const store = db.createObjectStore("readings", { keyPath: "id" });
           store.createIndex("by-book", "bookId");
         }
-        // V1 manifests point at different cache names and contain page-level timing. Keeping
-        // those rows would make the UI claim a story is downloaded when V2 cannot play it.
-        if (oldVersion > 0 && oldVersion < 2) {
+        // Pre-tenancy manifests and caches have no workspace identity. They must never survive an
+        // account upgrade or tenant switch, even if the globally unique content ids happen to
+        // match a resource visible in another workspace.
+        if (oldVersion > 0 && oldVersion < 3) {
           transaction.objectStore("books").clear();
           transaction.objectStore("readings").clear();
         }
@@ -145,6 +152,7 @@ export async function clearPrivateOfflineData(): Promise<void> {
     const key = localStorage.key(index);
     if (key?.startsWith("qeseh-progress:")) localStorage.removeItem(key);
   }
+  sessionStorage.removeItem("storybook-admin-impersonation-warning-v1");
   notifyChange();
 }
 

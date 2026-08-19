@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { notDeleted, orderedTransaction } from "@/lib/db";
-import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { ok, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { saveMedia, deleteMedia } from "@/lib/media";
 import { serializeBookDetail } from "@/lib/serialize";
 import { bookDetailInclude } from "@/lib/book-query";
@@ -9,13 +9,20 @@ import {
   expectedRevision,
   revisionHeaders,
 } from "@/lib/revisions";
+import { requireTenantAccess } from "@/lib/tenant-api";
+import {
+  deleteAccountedTenantMedia,
+  tenantMediaPathsByteSize,
+} from "@/lib/media-quota";
+import { reserveTenantStorage } from "@/lib/tenancy";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // POST /api/books/[id]/cover — upload/replace the cover photo (multipart, field "file").
 export async function POST(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const form = await req.formData();
@@ -27,30 +34,32 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       rawRevision === null ? undefined : Number(rawRevision),
     );
 
-    const relPath = await saveMedia("covers", file);
+    const relPath = await saveMedia(tenantId, "covers", file);
+    const stagedBytes = await tenantMediaPathsByteSize(tenantId, [relPath]);
     let oldPath: string | null = null;
     let updated;
     try {
-      updated = await orderedTransaction(`book-pages:${id}`, async (tx) => {
-        const book = await tx.book.findFirst({ where: { id, ...notDeleted } });
+      updated = await orderedTransaction(`tenant:${tenantId}:book-pages:${id}`, async (tx) => {
+        const book = await tx.book.findFirst({ where: { id, tenantId, ...notDeleted } });
         if (!book) return null;
         assertBookRevision(book.contentRevision, expected);
+        await reserveTenantStorage(tx, tenantId, stagedBytes);
         oldPath = book.coverPath;
         return tx.book.update({
-          where: { id },
+          where: { id, tenantId },
           data: { coverPath: relPath, contentRevision: { increment: 1 } },
           include: bookDetailInclude,
         });
       });
     } catch (error) {
-      await deleteMedia(relPath);
+      await deleteMedia(tenantId, relPath);
       throw error;
     }
     if (!updated) {
-      await deleteMedia(relPath);
+      await deleteMedia(tenantId, relPath);
       return jsonError(NOT_FOUND, 404);
     }
-    await deleteMedia(oldPath);
+    await deleteAccountedTenantMedia(tenantId, [oldPath]);
     return ok(serializeBookDetail(updated), {
       headers: revisionHeaders(updated.contentRevision),
     });

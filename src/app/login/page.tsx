@@ -1,15 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { BookOpenText } from "lucide-react";
 import { Screen, Content, CTAButton } from "@/components/ui";
 import { TextField, Banner } from "@/components/forms";
 import { apiJson } from "@/lib/client";
+import { clearPrivateOfflineData } from "@/lib/offlineStore";
 import { t } from "@/lib/strings";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,8 +19,15 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await apiJson("/api/auth/login", "POST", { username, password });
-      router.replace("/");
+      // A browser may previously have belonged to another tenant or a revoked session. Clear the
+      // private offline package before establishing a new security context.
+      await clearPrivateOfflineData();
+      const result = await apiJson<{ redirectTo?: string }>("/api/auth/login", "POST", {
+        username,
+        password,
+      });
+      const redirectTo = result.redirectTo?.startsWith("/") ? result.redirectTo : "/";
+      window.location.replace(redirectTo);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.signInError);
       setLoading(false);

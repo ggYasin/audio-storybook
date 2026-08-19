@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { ok, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { mediaUrl } from "@/lib/media";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/lib/progress";
 import type { ContinueStoryDTO } from "@/lib/types";
 import { playbackProgressSchema } from "@/lib/validation";
+import { requireTenantAccess } from "@/lib/tenant-api";
 
 const progressInclude = {
   spread: true,
@@ -58,19 +59,22 @@ function serializeContinueStory(
   };
 }
 
-function findLatestProgress(readingId?: string) {
+function findLatestProgress(tenantId: string, readingId?: string) {
   return prisma.playbackProgress.findFirst({
     where: {
+      tenantId,
       completed: readingId ? undefined : false,
       reading: {
+        tenantId,
         id: readingId,
         deletedAt: null,
         // Never surface a stale checkpoint from a narration invalidated by a layout edit.
         timingStatus: "READY",
         book: {
+          tenantId,
           deletedAt: null,
           publicationStatus: readingId ? undefined : "PUBLISHED",
-          group: { deletedAt: null },
+          group: { tenantId, deletedAt: null },
         },
       },
     },
@@ -81,11 +85,12 @@ function findLatestProgress(readingId?: string) {
 
 // GET /api/progress — latest unfinished story, or one reading's checkpoint for its player.
 export async function GET(req: NextRequest) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess();
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const readingId = req.nextUrl.searchParams.get("readingId")?.trim() || undefined;
-    return ok(serializeContinueStory(await findLatestProgress(readingId)));
+    return ok(serializeContinueStory(await findLatestProgress(tenantId, readingId)));
   } catch (err) {
     return handleError(err);
   }
@@ -93,16 +98,18 @@ export async function GET(req: NextRequest) {
 
 // PUT /api/progress — a quiet, idempotent checkpoint from the story player.
 export async function PUT(req: NextRequest) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess();
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const input = playbackProgressSchema.parse(await req.json().catch(() => ({})));
     const reading = await prisma.reading.findFirst({
       where: {
         id: input.readingId,
+        tenantId,
         deletedAt: null,
         timingStatus: "READY",
-        book: { deletedAt: null, group: { deletedAt: null } },
+        book: { tenantId, deletedAt: null, group: { tenantId, deletedAt: null } },
       },
       include: {
         book: {
@@ -159,8 +166,9 @@ export async function PUT(req: NextRequest) {
       reading.book.pages,
     );
     const progress = await prisma.playbackProgress.upsert({
-      where: { readingId: reading.id },
+      where: { readingId: reading.id, tenantId },
       create: {
+        tenantId,
         readingId: reading.id,
         positionSec: state.positionSec,
         pageIndex,

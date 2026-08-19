@@ -8,6 +8,8 @@ import {
 } from "../../src/lib/spreads";
 import { isReadyCueTimeline } from "../../src/lib/cues";
 
+const TENANT_ID = "tenant_legacy";
+
 after(async () => {
   await prisma.$disconnect();
 });
@@ -30,6 +32,7 @@ describe("PostgreSQL 18 integration", () => {
         "20260727090000_postgresql_init",
         "20260727093000_add_account_credential",
         "20260819090000_spread_first_books",
+        "20260819090607_multi_tenant_platform",
       ],
     );
   });
@@ -71,22 +74,22 @@ describe("PostgreSQL 18 integration", () => {
 
     await assert.rejects(
       prisma.group.create({
-        data: { name: "invalid-order", sortOrder: -1 },
+        data: { tenantId: TENANT_ID, name: "invalid-order", sortOrder: -1 },
       }),
     );
   });
 
   it("preserves orphaned cue suggestions and rejects duplicate import identities", async () => {
     const suffix = Date.now().toString(36);
-    const group = await prisma.group.create({ data: { name: `spread-test-${suffix}` } });
-    const reader = await prisma.readerProfile.create({ data: { name: `reader-${suffix}` } });
+    const group = await prisma.group.create({ data: { tenantId: TENANT_ID, name: `spread-test-${suffix}` } });
+    const reader = await prisma.readerProfile.create({ data: { tenantId: TENANT_ID, name: `reader-${suffix}` } });
     const book = await prisma.book.create({
-      data: { name: `book-${suffix}`, groupId: group.id },
+      data: { tenantId: TENANT_ID, name: `book-${suffix}`, groupId: group.id },
     });
-    const spread = await prisma.bookSpread.create({ data: { bookId: book.id, index: 0 } });
+    const spread = await prisma.bookSpread.create({ data: { tenantId: TENANT_ID, bookId: book.id, index: 0 } });
     const page = await prisma.page.create({
       data: {
-        bookId: book.id,
+        tenantId: TENANT_ID, bookId: book.id,
         spreadId: spread.id,
         index: 0,
         side: "RIGHT",
@@ -98,7 +101,7 @@ describe("PostgreSQL 18 integration", () => {
     await assert.rejects(
       prisma.page.create({
         data: {
-          bookId: book.id,
+          tenantId: TENANT_ID, bookId: book.id,
           index: 1,
           side: "LEFT",
           kind: "IMAGE",
@@ -110,14 +113,14 @@ describe("PostgreSQL 18 integration", () => {
 
     const reading = await prisma.reading.create({
       data: {
-        bookId: book.id,
+        tenantId: TENANT_ID, bookId: book.id,
         readerId: reader.id,
         audioPath: "audio/integration-fixture.wav",
       },
     });
     const cue = await prisma.spreadCue.create({
       data: {
-        readingId: reading.id,
+        tenantId: TENANT_ID, readingId: reading.id,
         spreadId: spread.id,
         timeSec: 0,
         spreadIndexSnapshot: 0,
@@ -155,13 +158,13 @@ describe("PostgreSQL 18 integration", () => {
         Array.from({ length: 6 }, (_, index) =>
           orderedTransaction("integration-group-display-order", async (tx) => {
             const latest = await tx.group.findFirst({
-              where: { deletedAt: null },
+              where: { tenantId: TENANT_ID, deletedAt: null },
               orderBy: { sortOrder: "desc" },
               select: { sortOrder: true },
             });
             return tx.group.create({
               data: {
-                name: `${prefix}-${index}`,
+                tenantId: TENANT_ID, name: `${prefix}-${index}`,
                 sortOrder: (latest?.sortOrder ?? -1) + 1,
               },
             });
@@ -172,12 +175,12 @@ describe("PostgreSQL 18 integration", () => {
       assert.equal(new Set(orders).size, created.length);
       assert.equal(orders.at(-1)! - orders[0], created.length - 1);
     } finally {
-      await prisma.group.deleteMany({ where: { name: { startsWith: prefix } } });
+      await prisma.group.deleteMany({ where: { tenantId: TENANT_ID, name: { startsWith: prefix } } });
     }
   });
 
   it("keeps concurrent playback upserts on one row", async () => {
-    const reading = await prisma.reading.findFirstOrThrow();
+    const reading = await prisma.reading.findFirstOrThrow({ where: { tenantId: TENANT_ID } });
     await prisma.playbackProgress.deleteMany({ where: { readingId: reading.id } });
 
     await Promise.all(
@@ -185,7 +188,7 @@ describe("PostgreSQL 18 integration", () => {
         prisma.playbackProgress.upsert({
           where: { readingId: reading.id },
           create: {
-            readingId: reading.id,
+            tenantId: TENANT_ID, readingId: reading.id,
             positionSec: index,
             pageIndex: 0,
           },
@@ -203,18 +206,18 @@ describe("PostgreSQL 18 integration", () => {
 
   it("remaps playback progress through rebuilt spreads and advances its layout revision", async () => {
     const suffix = Date.now().toString(36);
-    const group = await prisma.group.create({ data: { name: `progress-remap-${suffix}` } });
-    const reader = await prisma.readerProfile.create({ data: { name: `reader-${suffix}` } });
+    const group = await prisma.group.create({ data: { tenantId: TENANT_ID, name: `progress-remap-${suffix}` } });
+    const reader = await prisma.readerProfile.create({ data: { tenantId: TENANT_ID, name: `reader-${suffix}` } });
     try {
       const book = await prisma.book.create({
-        data: { name: `book-${suffix}`, groupId: group.id, layoutRevision: 1 },
+        data: { tenantId: TENANT_ID, name: `book-${suffix}`, groupId: group.id, layoutRevision: 1 },
       });
       const oldSpread = await prisma.bookSpread.create({
-        data: { bookId: book.id, index: 0 },
+        data: { tenantId: TENANT_ID, bookId: book.id, index: 0 },
       });
       const pageA = await prisma.page.create({
         data: {
-          bookId: book.id,
+          tenantId: TENANT_ID, bookId: book.id,
           spreadId: oldSpread.id,
           index: 0,
           side: "RIGHT",
@@ -223,7 +226,7 @@ describe("PostgreSQL 18 integration", () => {
       });
       const pageB = await prisma.page.create({
         data: {
-          bookId: book.id,
+          tenantId: TENANT_ID, bookId: book.id,
           spreadId: oldSpread.id,
           index: 1,
           side: "LEFT",
@@ -232,7 +235,7 @@ describe("PostgreSQL 18 integration", () => {
       });
       const alignment = await prisma.page.create({
         data: {
-          bookId: book.id,
+          tenantId: TENANT_ID, bookId: book.id,
           index: 2,
           side: "RIGHT",
           kind: "BLANK",
@@ -241,7 +244,7 @@ describe("PostgreSQL 18 integration", () => {
       });
       const reading = await prisma.reading.create({
         data: {
-          bookId: book.id,
+          tenantId: TENANT_ID, bookId: book.id,
           readerId: reader.id,
           audioPath: "audio/progress-remap.wav",
           timingStatus: "READY",
@@ -250,7 +253,7 @@ describe("PostgreSQL 18 integration", () => {
       });
       await prisma.playbackProgress.create({
         data: {
-          readingId: reading.id,
+          tenantId: TENANT_ID, readingId: reading.id,
           spreadId: oldSpread.id,
           pageIndex: 0,
           layoutRevision: 1,
@@ -258,7 +261,7 @@ describe("PostgreSQL 18 integration", () => {
       });
 
       await prisma.$transaction((tx) =>
-        rebuildBookSpreads(tx, book.id, {
+        rebuildBookSpreads(tx, TENANT_ID, book.id, {
           order: [pageB.id, alignment.id, pageA.id],
         }),
       );
@@ -278,26 +281,26 @@ describe("PostgreSQL 18 integration", () => {
 
   it("withdraws publication when a duration-only edit invalidates the sole READY cue set", async () => {
     const suffix = Date.now().toString(36);
-    const group = await prisma.group.create({ data: { name: `duration-status-${suffix}` } });
-    const reader = await prisma.readerProfile.create({ data: { name: `reader-${suffix}` } });
+    const group = await prisma.group.create({ data: { tenantId: TENANT_ID, name: `duration-status-${suffix}` } });
+    const reader = await prisma.readerProfile.create({ data: { tenantId: TENANT_ID, name: `reader-${suffix}` } });
     try {
       const book = await prisma.book.create({
         data: {
-          name: `book-${suffix}`,
+          tenantId: TENANT_ID, name: `book-${suffix}`,
           groupId: group.id,
           layoutRevision: 1,
           publicationStatus: "PUBLISHED",
         },
       });
       const firstSpread = await prisma.bookSpread.create({
-        data: { bookId: book.id, index: 0 },
+        data: { tenantId: TENANT_ID, bookId: book.id, index: 0 },
       });
       const secondSpread = await prisma.bookSpread.create({
-        data: { bookId: book.id, index: 1 },
+        data: { tenantId: TENANT_ID, bookId: book.id, index: 1 },
       });
       const firstPage = await prisma.page.create({
         data: {
-          bookId: book.id,
+          tenantId: TENANT_ID, bookId: book.id,
           spreadId: firstSpread.id,
           index: 0,
           side: "RIGHT",
@@ -306,7 +309,7 @@ describe("PostgreSQL 18 integration", () => {
       });
       const secondPage = await prisma.page.create({
         data: {
-          bookId: book.id,
+          tenantId: TENANT_ID, bookId: book.id,
           spreadId: secondSpread.id,
           index: 1,
           side: "RIGHT",
@@ -315,7 +318,7 @@ describe("PostgreSQL 18 integration", () => {
       });
       const reading = await prisma.reading.create({
         data: {
-          bookId: book.id,
+          tenantId: TENANT_ID, bookId: book.id,
           readerId: reader.id,
           audioPath: "audio/duration-status.wav",
           durationSec: 10,
@@ -326,14 +329,14 @@ describe("PostgreSQL 18 integration", () => {
       await prisma.spreadCue.createMany({
         data: [
           {
-            readingId: reading.id,
+            tenantId: TENANT_ID, readingId: reading.id,
             spreadId: firstSpread.id,
             timeSec: 0,
             spreadIndexSnapshot: 0,
             spreadSignature: firstPage.id,
           },
           {
-            readingId: reading.id,
+            tenantId: TENANT_ID, readingId: reading.id,
             spreadId: secondSpread.id,
             timeSec: 8,
             spreadIndexSnapshot: 1,
@@ -366,7 +369,7 @@ describe("PostgreSQL 18 integration", () => {
           where: { id: reading.id },
           data: { durationSec: 5, timingStatus: ready ? "READY" : "DRAFT" },
         });
-        await refreshBookPublicationStatus(tx, book.id);
+        await refreshBookPublicationStatus(tx, TENANT_ID, book.id);
       });
 
       assert.equal(
@@ -376,6 +379,29 @@ describe("PostgreSQL 18 integration", () => {
     } finally {
       await prisma.group.delete({ where: { id: group.id } });
       await prisma.readerProfile.delete({ where: { id: reader.id } });
+    }
+  });
+
+  it("enforces tenant-qualified graph ownership and keeps tenants isolated", async () => {
+    const suffix = Date.now().toString(36);
+    const [first, second] = await Promise.all([
+      prisma.tenant.create({ data: { name: `first-${suffix}`, slug: `first-${suffix}`, maxMembers: 2, maxBooks: 2 } }),
+      prisma.tenant.create({ data: { name: `second-${suffix}`, slug: `second-${suffix}`, maxMembers: 2, maxBooks: 2 } }),
+    ]);
+    try {
+      const firstGroup = await prisma.group.create({ data: { tenantId: first.id, name: "گروه اول" } });
+      const secondGroup = await prisma.group.create({ data: { tenantId: second.id, name: "گروه دوم" } });
+      const firstBook = await prisma.book.create({ data: { tenantId: first.id, groupId: firstGroup.id, name: "کتاب اول" } });
+      await assert.rejects(
+        prisma.book.create({ data: { tenantId: first.id, groupId: secondGroup.id, name: "کتاب غیرمجاز" } }),
+      );
+      const secondBook = await prisma.book.create({ data: { tenantId: second.id, groupId: secondGroup.id, name: "کتاب دوم" } });
+      const secondSpread = await prisma.bookSpread.create({ data: { tenantId: second.id, bookId: secondBook.id, index: 0 } });
+      await assert.rejects(
+        prisma.page.create({ data: { tenantId: first.id, bookId: firstBook.id, spreadId: secondSpread.id, index: 0, side: "RIGHT", kind: "IMAGE", imagePath: "pages/blocked.webp" } }),
+      );
+    } finally {
+      await prisma.tenant.deleteMany({ where: { id: { in: [first.id, second.id] } } });
     }
   });
 });

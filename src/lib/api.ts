@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { isAuthenticated } from "./auth";
+import { isAuthenticated, TenantAuthorizationError } from "./auth";
 import { MediaError } from "./media";
 
 /** Helpers for route handlers: consistent JSON shapes + Persian error messages. */
@@ -49,8 +49,25 @@ export function withAuth(handler: () => Promise<NextResponse>) {
 }
 
 export function handleError(err: unknown): NextResponse {
+  if (err instanceof TenantAuthorizationError) {
+    return jsonError(err.safeMessage, err.status);
+  }
   if (err instanceof ApiError) {
     return NextResponse.json({ error: err.message, ...err.payload }, { status: err.status });
+  }
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "safeMessage" in err &&
+    typeof err.safeMessage === "string" &&
+    "status" in err &&
+    typeof err.status === "number"
+  ) {
+    const code = "code" in err && typeof err.code === "string" ? err.code : undefined;
+    return NextResponse.json(
+      { error: err.safeMessage, ...(code ? { code } : {}) },
+      { status: err.status },
+    );
   }
   if (err instanceof ZodError) {
     const first = err.issues[0]?.message || "ورودی نامعتبر است.";

@@ -42,8 +42,19 @@ fi
 mkdir -p "$MEDIA_ROOT"
 
 if [ -z "$SESSION_SECRET" ]; then
-  export SESSION_SECRET="runflare-production-secret-key-32chars-minimum-length"
-  echo "SESSION_SECRET automatically set."
+  SESSION_SECRET_FILE="$PERSISTENT_STORAGE_PATH/.storybook-session-secret"
+  if [ ! -f "$SESSION_SECRET_FILE" ]; then
+    umask 077
+    node -e "process.stdout.write(require('node:crypto').randomBytes(48).toString('base64url'))" > "$SESSION_SECRET_FILE"
+    chmod 600 "$SESSION_SECRET_FILE"
+    echo "Generated a persistent SESSION_SECRET."
+  fi
+  export SESSION_SECRET="$(tr -d '\r\n' < "$SESSION_SECRET_FILE")"
+  if [ "${#SESSION_SECRET}" -lt 32 ]; then
+    echo "Persisted SESSION_SECRET is invalid; provide a secret with at least 32 characters."
+    exit 1
+  fi
+  echo "SESSION_SECRET loaded from persistent storage."
 fi
 
 if [ -z "$APP_USERNAME" ]; then

@@ -10,24 +10,39 @@ type Tx = Prisma.TransactionClient | PrismaClient;
  */
 export async function remapBookSyncPoints(
   tx: Tx,
+  tenantId: string,
   bookId: string,
   mapIndex: (oldIndex: number) => number | null,
 ): Promise<void> {
-  const readings = await tx.reading.findMany({ where: { bookId }, select: { id: true } });
+  const readings = await tx.reading.findMany({
+    where: { tenantId, bookId },
+    select: { id: true },
+  });
   const readingIds = readings.map((r) => r.id);
   if (readingIds.length === 0) return;
 
-  const points = await tx.syncPoint.findMany({ where: { readingId: { in: readingIds } } });
+  const points = await tx.syncPoint.findMany({
+    where: { tenantId, readingId: { in: readingIds } },
+  });
   if (points.length === 0) return;
 
   const remapped = points
     .map((sp) => {
       const next = mapIndex(sp.pageIndex);
-      return next === null ? null : { readingId: sp.readingId, pageIndex: next, timeSec: sp.timeSec };
+      return next === null
+        ? null
+        : { tenantId, readingId: sp.readingId, pageIndex: next, timeSec: sp.timeSec };
     })
-    .filter((v): v is { readingId: string; pageIndex: number; timeSec: number } => v !== null);
+    .filter(
+      (v): v is {
+        tenantId: string;
+        readingId: string;
+        pageIndex: number;
+        timeSec: number;
+      } => v !== null,
+    );
 
-  await tx.syncPoint.deleteMany({ where: { readingId: { in: readingIds } } });
+  await tx.syncPoint.deleteMany({ where: { tenantId, readingId: { in: readingIds } } });
   if (remapped.length > 0) {
     await tx.syncPoint.createMany({ data: remapped });
   }

@@ -1,8 +1,8 @@
 import { NextRequest } from "next/server";
 import { prisma, notDeleted, serializableTransaction } from "@/lib/db";
-import { ApiError, ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { ApiError, ok, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { readingCreateSchema } from "@/lib/validation";
-import { saveMedia } from "@/lib/media";
+import { deleteMedia, isTenantMediaPath, saveMedia, tenantMediaByteSize } from "@/lib/media";
 import { serializeReadingDetail } from "@/lib/reading-serialize";
 import { readingDetailInclude } from "@/lib/book-query";
 import {
@@ -11,11 +11,15 @@ import {
   legacySyncPointsFromCues,
   replaceSpreadCues,
 } from "@/lib/cues";
+import { requireTenantAccess } from "@/lib/tenant-api";
+import { reserveTenantStorage } from "@/lib/tenancy";
 
 // POST /api/readings — create a reading (supports JSON with audioPath or FormData with audio file)
 export async function POST(req: NextRequest) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
+  let stagedAudioPath: string | null = null;
 
   try {
     const contentType = req.headers.get("content-type") || "";
@@ -59,7 +63,7 @@ export async function POST(req: NextRequest) {
     });
 
     const book = await prisma.book.findFirst({
-      where: { id: parsed.bookId, ...notDeleted },
+      where: { id: parsed.bookId, tenantId, ...notDeleted },
       include: {
         spreads: {
           orderBy: { index: "asc" },
@@ -69,15 +73,27 @@ export async function POST(req: NextRequest) {
     });
     if (!book) return jsonError(NOT_FOUND, 404);
     const reader = await prisma.readerProfile.findFirst({
-      where: { id: parsed.readerId, ...notDeleted },
+      where: { id: parsed.readerId, tenantId, ...notDeleted },
     });
     if (!reader) return jsonError("راوی پیدا نشد.", 404);
 
     let finalAudioPath = parsed.audioPath;
+    if (finalAudioPath) {
+      if (
+        !isTenantMediaPath(tenantId, finalAudioPath, "audio") ||
+        (await tenantMediaByteSize(tenantId, finalAudioPath)) === 0
+      ) {
+        throw new ApiError("فایل صوتی به این فضای خانوادگی مربوط نیست.", 422);
+      }
+    }
     if (!finalAudioPath) {
       if (!audioFile) return jsonError("فایل صوتی ارسال نشد.", 400);
-      finalAudioPath = await saveMedia("audio", audioFile);
+      finalAudioPath = await saveMedia(tenantId, "audio", audioFile);
+      stagedAudioPath = finalAudioPath;
     }
+    const stagedAudioBytes = stagedAudioPath
+      ? await tenantMediaByteSize(tenantId, stagedAudioPath)
+      : 0;
 
     const cues = parsed.cues ?? deriveSpreadCuesFromLegacy(book.spreads, parsed.syncPoints);
     const legacySyncPoints = parsed.cues
@@ -86,15 +102,24 @@ export async function POST(req: NextRequest) {
     const ready = isReadyCueTimeline(book.spreads, cues, parsed.durationSec);
 
     const reading = await serializableTransaction(async (tx) => {
-      const currentBook = await tx.book.findUniqueOrThrow({
-        where: { id: parsed.bookId },
+      if (stagedAudioBytes > 0) {
+        await reserveTenantStorage(tx, tenantId, stagedAudioBytes);
+      }
+      const currentBook = await tx.book.findFirstOrThrow({
+        where: { id: parsed.bookId, tenantId },
         select: { layoutRevision: true },
       });
+      const currentReader = await tx.readerProfile.findFirst({
+        where: { id: parsed.readerId, tenantId, ...notDeleted },
+        select: { id: true },
+      });
+      if (!currentReader) throw new ApiError("راوی پیدا نشد.", 404);
       if (currentBook.layoutRevision !== book.layoutRevision) {
         throw new ApiError("چیدمان کتاب تغییر کرده است؛ زمان‌بندی را دوباره بررسی کنید.", 409);
       }
       const created = await tx.reading.create({
         data: {
+          tenantId,
           bookId: parsed.bookId,
           readerId: parsed.readerId,
           audioPath: finalAudioPath,
@@ -103,25 +128,28 @@ export async function POST(req: NextRequest) {
           timingStatus: ready ? "READY" : "DRAFT",
           syncPoints: {
             create: legacySyncPoints.map((sp) => ({
+              tenantId,
               pageIndex: sp.pageIndex,
               timeSec: sp.timeSec,
             })),
           },
         },
       });
-      await replaceSpreadCues(tx, created.id, book.spreads, cues);
+      await replaceSpreadCues(tx, tenantId, created.id, book.spreads, cues);
       await tx.book.update({
-        where: { id: parsed.bookId },
+        where: { id: parsed.bookId, tenantId },
         data: { contentRevision: { increment: 1 } },
       });
-      return tx.reading.findUniqueOrThrow({
-        where: { id: created.id },
+      return tx.reading.findFirstOrThrow({
+        where: { id: created.id, tenantId },
         include: readingDetailInclude,
       });
     });
 
+    stagedAudioPath = null;
     return ok(serializeReadingDetail(reading), { status: 201 });
   } catch (err) {
+    await deleteMedia(tenantId, stagedAudioPath);
     return handleError(err);
   }
 }

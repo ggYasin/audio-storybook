@@ -1,5 +1,7 @@
 /** Thin browser fetch wrapper. Throws ApiError with the server's Persian message on failure. */
 
+import { offlineApiCacheKind } from "./offline-routes";
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -38,10 +40,13 @@ export async function apiGet<T>(url: string): Promise<T> {
     if (typeof window !== "undefined" && "caches" in window) {
       try {
         const pathname = new URL(url, window.location.origin).pathname;
-        const packageDetail = /^\/api\/(?:books|readings)\/[^/]+$/.test(pathname);
+        const cacheKind = offlineApiCacheKind(pathname);
+        if (!cacheKind) throw err;
         // Never search every cache: a leftover V1 or precache response can carry page-level
         // timing that is incompatible with the spread-first reader.
-        const cache = await caches.open(packageDetail ? "api-data-v2" : "api-runtime-v2");
+        const cache = await caches.open(
+          cacheKind === "package" ? "api-data-v3" : "api-runtime-v3",
+        );
         const cachedResponse = await cache.match(url);
         if (cachedResponse && cachedResponse.ok) {
           return (await cachedResponse.json()) as T;

@@ -75,6 +75,7 @@ export function isReadyCueTimeline(
 
 export async function replaceSpreadCues(
   tx: Tx,
+  tenantId: string,
   readingId: string,
   spreads: CueSpread[],
   cues: SpreadCueInput[],
@@ -86,7 +87,7 @@ export async function replaceSpreadCues(
   if (cues.some((cue) => !byId.has(cue.spreadId))) {
     throw new ApiError("یکی از زمان‌ها به ورق این کتاب مربوط نیست.", 422);
   }
-  await tx.spreadCue.deleteMany({ where: { readingId } });
+  await tx.spreadCue.deleteMany({ where: { tenantId, readingId } });
   if (cues.length === 0) return;
   await tx.spreadCue.createMany({
     data: cues.map((cue) => {
@@ -96,6 +97,7 @@ export async function replaceSpreadCues(
         .sort((a, b) => a.index - b.index)
         .map((page) => page.id);
       return {
+        tenantId,
         readingId,
         spreadId: spread.id,
         timeSec: cue.timeSec,

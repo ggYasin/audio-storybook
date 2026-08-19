@@ -3,13 +3,11 @@
 import { defaultCache } from "@serwist/next/worker";
 import type { PrecacheEntry } from "serwist";
 import { CacheFirst, Serwist, NetworkFirst } from "serwist";
+import { offlineApiCacheKind } from "@/lib/offline-routes";
 
 declare const self: ServiceWorkerGlobalScope & {
   __SW_MANIFEST: (string | PrecacheEntry)[] | undefined;
 };
-
-const isOfflinePackageApi = (pathname: string) =>
-  /^\/api\/(?:books|readings)\/[^/]+$/.test(pathname);
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
@@ -23,9 +21,9 @@ const serwist = new Serwist({
     // the previous revision's media.
     {
       matcher: ({ url, request }) =>
-        request.method === "GET" && isOfflinePackageApi(url.pathname),
+        request.method === "GET" && offlineApiCacheKind(url.pathname) === "package",
       handler: new NetworkFirst({
-        cacheName: "api-data-v2",
+        cacheName: "api-data-v3",
         plugins: [
           {
             cacheWillUpdate: async () => null,
@@ -34,15 +32,12 @@ const serwist = new Serwist({
         networkTimeoutSeconds: 5,
       }),
     },
-    // Non-package API data may use ordinary runtime caching without weakening story atomicity.
+    // Only explicitly approved child-library data may use ordinary runtime caching.
     {
       matcher: ({ url, request }) =>
-        request.method === "GET" &&
-        url.pathname.startsWith("/api/") &&
-        !url.pathname.startsWith("/api/media/") &&
-        !isOfflinePackageApi(url.pathname),
+        request.method === "GET" && offlineApiCacheKind(url.pathname) === "library",
       handler: new NetworkFirst({
-        cacheName: "api-runtime-v2",
+        cacheName: "api-runtime-v3",
         plugins: [
           {
             cacheWillUpdate: async ({ response }) =>
@@ -58,7 +53,7 @@ const serwist = new Serwist({
       matcher: ({ url, request }) =>
         request.method === "GET" && url.pathname.startsWith("/api/media/"),
       handler: new CacheFirst({
-        cacheName: "offline-media-v2",
+        cacheName: "offline-media-v3",
         plugins: [
           {
             // Don't auto-cache network responses — only the download manager
@@ -77,9 +72,15 @@ const serwist = new Serwist({
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    Promise.all(["offline-media-v1", "api-data-v1"].map((name) => caches.delete(name))).then(
-      () => undefined,
-    ),
+    Promise.all(
+      [
+        "offline-media-v1",
+        "api-data-v1",
+        "offline-media-v2",
+        "api-data-v2",
+        "api-runtime-v2",
+      ].map((name) => caches.delete(name)),
+    ).then(() => undefined),
   );
 });
 

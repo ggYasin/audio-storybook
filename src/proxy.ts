@@ -8,8 +8,9 @@ import { jwtVerify } from "jose";
 
 const SESSION_COOKIE = "sb_session";
 
-const PUBLIC_PATHS = ["/login"];
+const PUBLIC_PATHS = ["/login", "/invite", "/password-reset"];
 const PUBLIC_API = ["/api/auth/login", "/api/health"];
+const PUBLIC_API_PREFIXES = ["/api/invitations/", "/api/password-reset/"];
 // Browser-requested metadata assets that must load before sign-in.
 const PUBLIC_ASSETS = ["/manifest.webmanifest", "/icon.svg", "/sw.js"];
 
@@ -19,8 +20,14 @@ async function hasValidSession(req: NextRequest): Promise<boolean> {
   const secret = process.env.SESSION_SECRET;
   if (!secret) return false;
   try {
-    await jwtVerify(token, new TextEncoder().encode(secret), { algorithms: ["HS256"] });
-    return true;
+    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
+      algorithms: ["HS256"],
+    });
+    return (
+      typeof payload.sub === "string" &&
+      typeof payload.sid === "string" &&
+      typeof payload.sv === "number"
+    );
   } catch {
     return false;
   }
@@ -31,13 +38,16 @@ export async function proxy(req: NextRequest) {
 
   const isPublicPage = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const isPublicApi = PUBLIC_API.some((p) => pathname === p);
+  const isPublicApiPrefix = PUBLIC_API_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   const isPublicAsset =
     PUBLIC_ASSETS.includes(pathname) ||
     pathname.startsWith("/icons/") ||
     pathname.startsWith("/screenshots/") ||
-    pathname.startsWith("/swe-worker");
+    pathname.startsWith("/swe-worker") ||
+    pathname.startsWith("/workers/") ||
+    pathname.startsWith("/vendor/");
 
-  if (isPublicPage || isPublicApi || isPublicAsset) return NextResponse.next();
+  if (isPublicPage || isPublicApi || isPublicApiPrefix || isPublicAsset) return NextResponse.next();
 
   if (await hasValidSession(req)) return NextResponse.next();
 

@@ -21,15 +21,22 @@ const defaultMediaRoot = persistentDir
   ? path.join(persistentDir, "media")
   : path.join(process.cwd(), "data/media");
 const MEDIA_ROOT = path.resolve(process.env.MEDIA_ROOT || defaultMediaRoot);
+const LEGACY_TENANT_ID = "tenant_legacy";
 
 const FA_DIGITS = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
 const toFa = (n: number) => String(n).replace(/[0-9]/g, (d) => FA_DIGITS[Number(d)]);
 
-async function writeMedia(kind: string, filename: string, data: Buffer | string): Promise<string> {
-  const dir = path.join(MEDIA_ROOT, kind);
+async function writeMedia(
+  tenantId: string,
+  kind: string,
+  filename: string,
+  data: Buffer | string,
+): Promise<string> {
+  const relativeDir = path.posix.join("tenants", tenantId, kind);
+  const dir = path.join(MEDIA_ROOT, relativeDir);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, filename), data);
-  return `${kind}/${filename}`;
+  return path.posix.join(relativeDir, filename);
 }
 
 function pageSvg(title: string, text: string, pageNo: number, total: number, bg: string, accent: string, emoji: string): string {
@@ -104,6 +111,31 @@ function narrativeToneWav(durationSec: number, frequencies: number[]): Buffer {
 async function main() {
   console.log("Seeding demo data…");
 
+  await prisma.tenant.upsert({
+    where: { id: LEGACY_TENANT_ID },
+    create: {
+      id: LEGACY_TENANT_ID,
+      slug: "legacy-family",
+      name: "کتابخانهٔ خانوادگی",
+      plan: "PREMIUM",
+      maxMembers: 10,
+      maxBooks: 1000,
+      maxStorageBytes: 10n * 1024n * 1024n * 1024n,
+    },
+    update: {},
+  });
+
+  const [groupsCount, booksCount, readersCount, readingsCount] = await Promise.all([
+    prisma.group.count({ where: { tenantId: LEGACY_TENANT_ID } }),
+    prisma.book.count({ where: { tenantId: LEGACY_TENANT_ID } }),
+    prisma.readerProfile.count({ where: { tenantId: LEGACY_TENANT_ID } }),
+    prisma.reading.count({ where: { tenantId: LEGACY_TENANT_ID } }),
+  ]);
+  if (groupsCount + booksCount + readersCount + readingsCount > 0) {
+    console.log("Legacy tenant already contains application records; demo seed skipped.");
+    return;
+  }
+
   const groupsData = [
     { name: "قصه‌های شب", theme: "night" },
     { name: "افسانه‌های کهن", theme: "fables" },
@@ -134,14 +166,15 @@ async function main() {
     bunnyAudio,
     ...pagePaths
   ] = await Promise.all([
-    writeMedia("avatars", "mom.svg", avatarSvg("👩", "#E8836F")),
-    writeMedia("avatars", "dad.svg", avatarSvg("👨", "#7CB2D6")),
-    writeMedia("covers", "kadoo.svg", coverSvg("کدو قلقله‌زن", "افسانهٔ کهن ایرانی", "#EF9A45", "#F6B36A", "🎃")),
-    writeMedia("covers", "bunny.svg", coverSvg("خرگوش کوچولو", "قصهٔ شب کودکان", "#7CB2D6", "#5A5896", "🐰")),
-    writeMedia("audio", "kadoo-mom.wav", narrativeToneWav(24, [261.63, 293.66, 329.63, 349.23, 392.0, 440.0])),
-    writeMedia("audio", "bunny-dad.wav", narrativeToneWav(9, [220.0, 246.94, 261.63, 293.66])),
+    writeMedia(LEGACY_TENANT_ID, "avatars", "mom.svg", avatarSvg("👩", "#E8836F")),
+    writeMedia(LEGACY_TENANT_ID, "avatars", "dad.svg", avatarSvg("👨", "#7CB2D6")),
+    writeMedia(LEGACY_TENANT_ID, "covers", "kadoo.svg", coverSvg("کدو قلقله‌زن", "افسانهٔ کهن ایرانی", "#EF9A45", "#F6B36A", "🎃")),
+    writeMedia(LEGACY_TENANT_ID, "covers", "bunny.svg", coverSvg("خرگوش کوچولو", "قصهٔ شب کودکان", "#7CB2D6", "#5A5896", "🐰")),
+    writeMedia(LEGACY_TENANT_ID, "audio", "kadoo-mom.wav", narrativeToneWav(24, [261.63, 293.66, 329.63, 349.23, 392.0, 440.0])),
+    writeMedia(LEGACY_TENANT_ID, "audio", "bunny-dad.wav", narrativeToneWav(9, [220.0, 246.94, 261.63, 293.66])),
     ...kadooPages.map((page, index) =>
       writeMedia(
+        LEGACY_TENANT_ID,
         "pages",
         `kadoo-${index + 1}.svg`,
         pageSvg(page.title, page.text, index + 1, kadooPages.length, page.bg, page.accent, page.emoji),
@@ -149,6 +182,7 @@ async function main() {
     ),
     ...bunnyPages.map((page, index) =>
       writeMedia(
+        LEGACY_TENANT_ID,
         "pages",
         `bunny-${index + 1}.svg`,
         pageSvg(page.title, page.text, index + 1, bunnyPages.length, page.bg, page.accent, page.emoji),
@@ -158,33 +192,27 @@ async function main() {
   const kadooPagePaths = pagePaths.slice(0, kadooPages.length);
   const bunnyPagePaths = pagePaths.slice(kadooPages.length);
 
-  const [groupsCount, booksCount, readersCount, readingsCount] = await Promise.all([
-    prisma.group.count(),
-    prisma.book.count(),
-    prisma.readerProfile.count(),
-    prisma.reading.count(),
-  ]);
-  if (groupsCount + booksCount + readersCount + readingsCount > 0) {
-    console.log("Database already contains application records; demo database seed skipped.");
-    return;
-  }
-
   await prisma.$transaction(
     async (tx) => {
       const groups = [];
       for (let index = 0; index < groupsData.length; index += 1) {
-        groups.push(await tx.group.create({ data: { ...groupsData[index], sortOrder: index } }));
+        groups.push(
+          await tx.group.create({
+            data: { tenantId: LEGACY_TENANT_ID, ...groupsData[index], sortOrder: index },
+          }),
+        );
       }
 
       const mom = await tx.readerProfile.create({
-        data: { name: "مامان", photoPath: momPhoto, sortOrder: 0 },
+        data: { tenantId: LEGACY_TENANT_ID, name: "مامان", photoPath: momPhoto, sortOrder: 0 },
       });
       const dad = await tx.readerProfile.create({
-        data: { name: "بابا", photoPath: dadPhoto, sortOrder: 1 },
+        data: { tenantId: LEGACY_TENANT_ID, name: "بابا", photoPath: dadPhoto, sortOrder: 1 },
       });
 
       const kadooBook = await tx.book.create({
         data: {
+          tenantId: LEGACY_TENANT_ID,
           name: "کدو قلقله‌زن",
           description: "داستان پیرزن باهوشی که با یک کدوی بزرگ از دست حیوانات جنگل می‌گریزد.",
           coverPath: coverKadoo,
@@ -198,11 +226,13 @@ async function main() {
         kadooSpreads.push(
           await tx.bookSpread.create({
             data: {
+              tenantId: LEGACY_TENANT_ID,
               bookId: kadooBook.id,
               index: index / 2,
               pages: {
                 create: [
                   {
+                    tenantId: LEGACY_TENANT_ID,
                     bookId: kadooBook.id,
                     imagePath: kadooPagePaths[index],
                     index,
@@ -210,6 +240,7 @@ async function main() {
                     side: "RIGHT",
                   },
                   {
+                    tenantId: LEGACY_TENANT_ID,
                     bookId: kadooBook.id,
                     imagePath: kadooPagePaths[index + 1],
                     index: index + 1,
@@ -225,6 +256,7 @@ async function main() {
       }
       await tx.reading.create({
         data: {
+          tenantId: LEGACY_TENANT_ID,
           bookId: kadooBook.id,
           readerId: mom.id,
           audioPath: kadooAudio,
@@ -233,12 +265,14 @@ async function main() {
           timedLayoutRevision: 1,
           syncPoints: {
             create: kadooPages.map((_page, pageIndex) => ({
+              tenantId: LEGACY_TENANT_ID,
               pageIndex,
               timeSec: pageIndex * 4,
             })),
           },
           spreadCues: {
             create: kadooSpreads.map((spread) => ({
+              tenantId: LEGACY_TENANT_ID,
               spreadId: spread.id,
               timeSec: spread.index * 8,
               spreadIndexSnapshot: spread.index,
@@ -250,6 +284,7 @@ async function main() {
 
       const bunnyBook = await tx.book.create({
         data: {
+          tenantId: LEGACY_TENANT_ID,
           name: "خرگوش کوچولو",
           description: "قصهٔ یک خرگوش کوچک که شب‌هنگام ماه را دنبال می‌کند.",
           coverPath: coverBunny,
@@ -264,11 +299,13 @@ async function main() {
         bunnySpreads.push(
           await tx.bookSpread.create({
             data: {
+              tenantId: LEGACY_TENANT_ID,
               bookId: bunnyBook.id,
               index: index / 2,
               pages: {
                 create: [
                   {
+                    tenantId: LEGACY_TENANT_ID,
                     bookId: bunnyBook.id,
                     imagePath: bunnyPagePaths[index],
                     index,
@@ -276,6 +313,7 @@ async function main() {
                     side: "RIGHT",
                   },
                   {
+                    tenantId: LEGACY_TENANT_ID,
                     bookId: bunnyBook.id,
                     imagePath: hasLeftImage ? bunnyPagePaths[index + 1] : null,
                     index: index + 1,
@@ -292,6 +330,7 @@ async function main() {
       }
       await tx.reading.create({
         data: {
+          tenantId: LEGACY_TENANT_ID,
           bookId: bunnyBook.id,
           readerId: dad.id,
           audioPath: bunnyAudio,
@@ -300,12 +339,14 @@ async function main() {
           timedLayoutRevision: 1,
           syncPoints: {
             create: bunnyPages.map((_page, pageIndex) => ({
+              tenantId: LEGACY_TENANT_ID,
               pageIndex,
               timeSec: pageIndex * 3,
             })),
           },
           spreadCues: {
             create: bunnySpreads.map((spread) => ({
+              tenantId: LEGACY_TENANT_ID,
               spreadId: spread.id,
               timeSec: spread.index * 6,
               spreadIndexSnapshot: spread.index,
@@ -320,6 +361,23 @@ async function main() {
       timeout: 10_000,
     },
   );
+
+  const referencedPaths = [
+    momPhoto,
+    dadPhoto,
+    coverKadoo,
+    coverBunny,
+    kadooAudio,
+    bunnyAudio,
+    ...pagePaths,
+  ];
+  const storageUsedBytes = (
+    await Promise.all(referencedPaths.map((item) => fs.stat(path.join(MEDIA_ROOT, item))))
+  ).reduce((sum, stat) => sum + BigInt(stat.size), 0n);
+  await prisma.tenant.update({
+    where: { id: LEGACY_TENANT_ID },
+    data: { storageUsedBytes },
+  });
 
   console.log("Seeded 4 groups, 2 readers, 2 books (9 pages total), 2 audio readings.");
 }

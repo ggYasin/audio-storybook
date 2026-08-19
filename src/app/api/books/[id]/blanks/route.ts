@@ -1,24 +1,26 @@
 import { NextRequest } from "next/server";
-import { ApiError, handleError, jsonError, NOT_FOUND, ok, requireAuth } from "@/lib/api";
+import { ApiError, handleError, jsonError, NOT_FOUND, ok } from "@/lib/api";
 import { bookDetailInclude } from "@/lib/book-query";
 import { notDeleted, orderedTransaction, prisma } from "@/lib/db";
 import { assertBookRevision, expectedRevision, revisionHeaders } from "@/lib/revisions";
 import { serializeBookDetail } from "@/lib/serialize";
 import { rebuildBookSpreads } from "@/lib/spreads";
 import { blankPageCreateSchema } from "@/lib/validation";
+import { requireTenantAccess } from "@/lib/tenant-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // POST /api/books/[id]/blanks — insert a persistent alignment blank before one logical item.
 export async function POST(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const body = blankPageCreateSchema.parse(await req.json().catch(() => ({})));
     const expected = expectedRevision(req, body.expectedRevision);
-    const result = await orderedTransaction(`book-pages:${id}`, async (tx) => {
-      const book = await tx.book.findFirst({ where: { id, ...notDeleted } });
+    const result = await orderedTransaction(`tenant:${tenantId}:book-pages:${id}`, async (tx) => {
+      const book = await tx.book.findFirst({ where: { id, tenantId, ...notDeleted } });
       if (!book) return "missing" as const;
       assertBookRevision(book.contentRevision, expected);
       if (book.pageMode !== "SINGLE_PAGE") {
@@ -26,7 +28,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       }
 
       const pages = await tx.page.findMany({
-        where: { bookId: id, OR: [{ kind: "IMAGE" }, { blankRole: "ALIGNMENT" }] },
+        where: {
+          tenantId,
+          bookId: id,
+          OR: [{ kind: "IMAGE" }, { blankRole: "ALIGNMENT" }],
+        },
         orderBy: { index: "asc" },
       });
       const targetIndex = body.beforePageId
@@ -36,6 +42,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
 
       const blank = await tx.page.create({
         data: {
+          tenantId,
           bookId: id,
           index: Math.max(-1, ...pages.map((page) => page.index)) + 100,
           kind: "BLANK",
@@ -46,13 +53,13 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       });
       const order = pages.map((page) => page.id);
       order.splice(targetIndex, 0, blank.id);
-      await rebuildBookSpreads(tx, id, { order });
+      await rebuildBookSpreads(tx, tenantId, id, { order });
       return "ok" as const;
     });
     if (result === "missing") return jsonError(NOT_FOUND, 404);
 
     const updated = await prisma.book.findFirstOrThrow({
-      where: { id },
+      where: { id, tenantId },
       include: bookDetailInclude,
     });
     return ok(serializeBookDetail(updated), {

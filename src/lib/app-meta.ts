@@ -9,9 +9,20 @@ export type AppChange = {
  * Human-facing release metadata. Keep this version aligned with package.json and prepend a
  * changelog entry before every commit; AGENTS.md documents the repository commit contract.
  */
-export const APP_VERSION = "2.0.0";
+export const APP_VERSION = "3.0.0";
 
 export const APP_CHANGELOG: readonly AppChange[] = [
+  {
+    version: "3.0.0",
+    date: "۱۴۰۵/۰۵/۲۸",
+    title: "فضاهای کاری امن و مدیریت کامل",
+    changes: [
+      "هر خانواده یا سازمان اکنون کتابخانه، اعضا، رسانه‌ها و بسته‌های آفلاین کاملاً جداگانه دارد",
+      "مدیر سامانه می‌تواند سازمان‌ها، سهمیه‌ها، کاربران، دعوت‌ها، نشست‌ها و گزارش امنیتی را از یک کنترل‌پنل مدیریت کند",
+      "دعوت عضو، بازیابی رمز، تعویض امن فضای کاری و مشاهدهٔ موقتِ آشکار برای پشتیبانی اضافه شد",
+      "دسترسی‌ها با نقش‌های مشاهده‌گر، ویرایشگر، مدیر و مالک کنترل می‌شود و رسانه‌ها بین سازمان‌ها قابل دسترسی نیستند",
+    ],
+  },
   {
     version: "2.0.0",
     date: "۱۴۰۵/۰۵/۲۸",

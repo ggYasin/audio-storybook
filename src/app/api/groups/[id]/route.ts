@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma, notDeleted } from "@/lib/db";
-import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { ok, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { requireTenantAccess } from "@/lib/tenant-api";
 import { groupUpdateSchema } from "@/lib/validation";
 import { serializeGroup, serializeBookSummary } from "@/lib/serialize";
 
@@ -8,15 +9,16 @@ type Ctx = { params: Promise<{ id: string }> };
 
 // GET /api/groups/[id] — group + its books (for bookshelf A2 / manage B2).
 export async function GET(_req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess();
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
-    const group = await prisma.group.findFirst({ where: { id, ...notDeleted } });
+    const group = await prisma.group.findFirst({ where: { id, tenantId, ...notDeleted } });
     if (!group) return jsonError(NOT_FOUND, 404);
 
     const books = await prisma.book.findMany({
-      where: { groupId: id, ...notDeleted },
+      where: { tenantId, groupId: id, ...notDeleted },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       include: {
         _count: {
@@ -46,15 +48,16 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 
 // PATCH /api/groups/[id]
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const data = groupUpdateSchema.parse(body);
-    const existing = await prisma.group.findFirst({ where: { id, ...notDeleted } });
+    const existing = await prisma.group.findFirst({ where: { id, tenantId, ...notDeleted } });
     if (!existing) return jsonError(NOT_FOUND, 404);
-    const group = await prisma.group.update({ where: { id }, data });
+    const group = await prisma.group.update({ where: { id, tenantId }, data });
     return ok(serializeGroup(group));
   } catch (err) {
     return handleError(err);
@@ -63,13 +66,17 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
 // DELETE /api/groups/[id] — soft delete (recoverable).
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
-    const existing = await prisma.group.findFirst({ where: { id, ...notDeleted } });
+    const existing = await prisma.group.findFirst({ where: { id, tenantId, ...notDeleted } });
     if (!existing) return jsonError(NOT_FOUND, 404);
-    await prisma.group.update({ where: { id }, data: { deletedAt: new Date() } });
+    await prisma.group.update({
+      where: { id, tenantId },
+      data: { deletedAt: new Date() },
+    });
     return ok({ ok: true });
   } catch (err) {
     return handleError(err);

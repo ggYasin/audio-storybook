@@ -1,22 +1,24 @@
 import { NextRequest } from "next/server";
 import { prisma, notDeleted, orderedTransaction } from "@/lib/db";
-import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { ok, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { bookUpdateSchema } from "@/lib/validation";
 import { serializeBookDetail } from "@/lib/serialize";
 import { bookDetailInclude } from "@/lib/book-query";
 import { ApiError } from "@/lib/api";
 import { assertBookRevision, expectedRevision, revisionHeaders } from "@/lib/revisions";
+import { requireTenantAccess } from "@/lib/tenant-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // GET /api/books/[id] — full detail (pages + readings), used by edit B3, readings B4, player.
 export async function GET(_req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess();
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const book = await prisma.book.findFirst({
-      where: { id, ...notDeleted },
+      where: { id, tenantId, ...notDeleted },
       include: bookDetailInclude,
     });
     if (!book) return jsonError(NOT_FOUND, 404);
@@ -28,16 +30,17 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 
 // PATCH /api/books/[id] — name/description/sortOrder.
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const { expectedRevision: bodyRevision, ...data } = bookUpdateSchema.parse(body);
     const expected = expectedRevision(req, bodyRevision);
-    const book = await orderedTransaction(`book-pages:${id}`, async (tx) => {
+    const book = await orderedTransaction(`tenant:${tenantId}:book-pages:${id}`, async (tx) => {
       const existing = await tx.book.findFirst({
-        where: { id, ...notDeleted },
+        where: { id, tenantId, ...notDeleted },
         include: { _count: { select: { pages: true } } },
       });
       if (!existing) return null;
@@ -46,7 +49,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         throw new ApiError("پس از افزودن صفحه نمی‌توان نوع عکس‌های کتاب را تغییر داد.", 422);
       }
       return tx.book.update({
-        where: { id },
+        where: { id, tenantId },
         data: {
           ...data,
           contentRevision: { increment: 1 },
@@ -66,13 +69,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
 // DELETE /api/books/[id] — soft delete.
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
-    const existing = await prisma.book.findFirst({ where: { id, ...notDeleted } });
+    const existing = await prisma.book.findFirst({ where: { id, tenantId, ...notDeleted } });
     if (!existing) return jsonError(NOT_FOUND, 404);
-    await prisma.book.update({ where: { id }, data: { deletedAt: new Date() } });
+    await prisma.book.update({ where: { id, tenantId }, data: { deletedAt: new Date() } });
     return ok({ ok: true });
   } catch (err) {
     return handleError(err);

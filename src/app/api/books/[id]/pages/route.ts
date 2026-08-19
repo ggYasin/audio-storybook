@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma, notDeleted, orderedTransaction } from "@/lib/db";
-import { ok, requireAuth, handleError, jsonError, NOT_FOUND, ApiError } from "@/lib/api";
+import { ok, handleError, jsonError, NOT_FOUND, ApiError } from "@/lib/api";
 import {
   deleteMedia,
   MAX_PAGE_IMPORT_BYTES,
@@ -18,13 +18,17 @@ import { serializeBookDetail } from "@/lib/serialize";
 import { bookDetailInclude } from "@/lib/book-query";
 import { rebuildBookSpreads } from "@/lib/spreads";
 import { assertBookRevision, expectedRevision, revisionHeaders } from "@/lib/revisions";
+import { requireTenantAccess } from "@/lib/tenant-api";
+import { tenantMediaPathsByteSize } from "@/lib/media-quota";
+import { reserveTenantStorage } from "@/lib/tenancy";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // POST /api/books/[id]/pages — append one or more page images (multipart, field "files").
 export async function POST(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const form = await req.formData();
@@ -67,7 +71,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const initiallyExisting = new Set(
       (
         await prisma.page.findMany({
-          where: { bookId: id, clientImportId: { in: clientIds } },
+          where: { tenantId, bookId: id, clientImportId: { in: clientIds } },
           select: { clientImportId: true },
         })
       ).flatMap((page) => (page.clientImportId ? [page.clientImportId] : [])),
@@ -77,7 +81,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       items.every((item) => item.clientId && initiallyExisting.has(item.clientId))
     ) {
       const existingBook = await prisma.book.findFirst({
-        where: { id, ...notDeleted },
+        where: { id, tenantId, ...notDeleted },
         include: bookDetailInclude,
       });
       if (!existingBook) return jsonError(NOT_FOUND, 404);
@@ -98,19 +102,28 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     try {
       for (const [index, file] of files.entries()) {
         if (!items[index]?.clientId || !initiallyExisting.has(items[index]!.clientId!)) {
-          processedImages[index] = await saveProcessedPageImage(file);
+          processedImages[index] = await saveProcessedPageImage(tenantId, file);
           if (originals[index]) {
-            originalPaths[index] = await saveOriginalPageImage(originals[index]);
+            originalPaths[index] = await saveOriginalPageImage(tenantId, originals[index]);
           }
         }
       }
-      const found = await orderedTransaction(`book-pages:${id}`, async (tx) => {
-        const book = await tx.book.findFirst({ where: { id, ...notDeleted } });
+      const stagedBytesByOffset = await Promise.all(
+        files.map((_file, index) =>
+          tenantMediaPathsByteSize(tenantId, [
+            processedImages[index]?.imagePath,
+            processedImages[index]?.thumbnailPath,
+            originalPaths[index],
+          ]),
+        ),
+      );
+      const found = await orderedTransaction(`tenant:${tenantId}:book-pages:${id}`, async (tx) => {
+        const book = await tx.book.findFirst({ where: { id, tenantId, ...notDeleted } });
         if (!book) return null;
         const nowExisting = new Set(
           (
             await tx.page.findMany({
-              where: { bookId: id, clientImportId: { in: clientIds } },
+              where: { tenantId, bookId: id, clientImportId: { in: clientIds } },
               select: { clientImportId: true },
             })
           ).flatMap((page) => (page.clientImportId ? [page.clientImportId] : [])),
@@ -120,8 +133,13 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           .filter(({ metadata }) => !metadata.clientId || !nowExisting.has(metadata.clientId));
         if (createOffsets.length === 0) return { usedOffsets: [] as number[] };
         assertBookRevision(book.contentRevision, expected);
+        await reserveTenantStorage(
+          tx,
+          tenantId,
+          createOffsets.reduce((sum, { index }) => sum + stagedBytesByOffset[index], 0),
+        );
         const max = await tx.page.aggregate({
-          where: { bookId: id },
+          where: { tenantId, bookId: id },
           _max: { index: true },
         });
         const nextIndex = (max._max.index ?? -1) + 1;
@@ -130,6 +148,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
             const processed = processedImages[offset];
             if (!processed) throw new ApiError("فایل پردازش‌شدهٔ تصویر پیدا نشد.", 422);
             return {
+              tenantId,
               bookId: id,
               imagePath: processed.imagePath,
               index: nextIndex + serial,
@@ -153,11 +172,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
             };
           }),
         });
-        await rebuildBookSpreads(tx, id);
+        await rebuildBookSpreads(tx, tenantId, id);
         return { usedOffsets: createOffsets.map(({ index }) => index) };
       });
       if (!found) {
-        await Promise.all(stagedPaths().map((imagePath) => deleteMedia(imagePath)));
+        await Promise.all(stagedPaths().map((imagePath) => deleteMedia(tenantId, imagePath)));
         return jsonError(NOT_FOUND, 404);
       }
       const used = new Set(found.usedOffsets);
@@ -171,15 +190,18 @@ export async function POST(req: NextRequest, { params }: Ctx) {
                 originalPaths[index],
               ]
                 .filter((path): path is string => Boolean(path))
-                .map((path) => deleteMedia(path)),
+                .map((path) => deleteMedia(tenantId, path)),
         ),
       );
     } catch (error) {
-      await Promise.all(stagedPaths().map((imagePath) => deleteMedia(imagePath)));
+      await Promise.all(stagedPaths().map((imagePath) => deleteMedia(tenantId, imagePath)));
       throw error;
     }
 
-    const updated = await prisma.book.findFirst({ where: { id }, include: bookDetailInclude });
+    const updated = await prisma.book.findFirst({
+      where: { id, tenantId },
+      include: bookDetailInclude,
+    });
     return ok(serializeBookDetail(updated!), {
       headers: revisionHeaders(updated!.contentRevision),
     });
@@ -190,31 +212,39 @@ export async function POST(req: NextRequest, { params }: Ctx) {
 
 // PATCH /api/books/[id]/pages — reorder pages (body: {order:[pageId,...]} in new RTL order).
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  const denied = await requireAuth();
-  if (denied) return denied;
+  const access = await requireTenantAccess("EDITOR");
+  if (access.response) return access.response;
+  const tenantId = access.context.activeTenantId;
   try {
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const { order, expectedRevision: bodyRevision } = pageReorderSchema.parse(body);
     const expected = expectedRevision(req, bodyRevision);
 
-    const found = await orderedTransaction(`book-pages:${id}`, async (tx) => {
-      const book = await tx.book.findFirst({ where: { id, ...notDeleted } });
+    const found = await orderedTransaction(`tenant:${tenantId}:book-pages:${id}`, async (tx) => {
+      const book = await tx.book.findFirst({ where: { id, tenantId, ...notDeleted } });
       if (!book) return false;
       assertBookRevision(book.contentRevision, expected);
       const current = await tx.page.findMany({
-        where: { bookId: id, OR: [{ kind: "IMAGE" }, { blankRole: "ALIGNMENT" }] },
+        where: {
+          tenantId,
+          bookId: id,
+          OR: [{ kind: "IMAGE" }, { blankRole: "ALIGNMENT" }],
+        },
         orderBy: { index: "asc" },
         select: { id: true },
       });
       const unchanged =
         current.length === order.length && current.every((page, index) => page.id === order[index]);
-      if (!unchanged) await rebuildBookSpreads(tx, id, { order });
+      if (!unchanged) await rebuildBookSpreads(tx, tenantId, id, { order });
       return true;
     });
     if (!found) return jsonError(NOT_FOUND, 404);
 
-    const updated = await prisma.book.findFirst({ where: { id }, include: bookDetailInclude });
+    const updated = await prisma.book.findFirst({
+      where: { id, tenantId },
+      include: bookDetailInclude,
+    });
     return ok(serializeBookDetail(updated!), {
       headers: revisionHeaders(updated!.contentRevision),
     });
