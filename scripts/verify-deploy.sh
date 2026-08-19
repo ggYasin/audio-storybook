@@ -55,6 +55,9 @@ import sys
 manifest = json.load(sys.stdin)
 icons = manifest.get("icons", [])
 assert manifest.get("display") == "standalone"
+# Parent camera/crop tools must remain free to rotate. Child routes enforce landscape at runtime
+# and show a blocking gate where the browser cannot honor Screen Orientation locking.
+assert manifest.get("orientation") == "any"
 assert any(icon.get("src") == "/icons/icon-192.png" for icon in icons)
 assert any(icon.get("src") == "/icons/icon-maskable-512.png" for icon in icons)
 ' <<< "$MANIFEST_BODY"
@@ -62,11 +65,16 @@ ICON_CODE=$(curl -sk "${CURL_RESOLVE[@]}" \
   "${TARGET_URL}/icons/icon-192.png" -o /dev/null -w "%{http_code}")
 SW_CODE=$(curl -sk "${CURL_RESOLVE[@]}" \
   "${TARGET_URL}/sw.js" -o /dev/null -w "%{http_code}")
-if [ "$ICON_CODE" != "200" ] || [ "$SW_CODE" != "200" ]; then
-  echo "❌ PWA assets unavailable (icon HTTP $ICON_CODE, service worker HTTP $SW_CODE)"
+CAPTURE_WORKER_CODE=$(curl -sk "${CURL_RESOLVE[@]}" \
+  "${TARGET_URL}/workers/page-capture.worker.js" -o /dev/null -w "%{http_code}")
+OPENCV_CODE=$(curl -sk "${CURL_RESOLVE[@]}" \
+  "${TARGET_URL}/vendor/opencv.js" -o /dev/null -w "%{http_code}")
+if [ "$ICON_CODE" != "200" ] || [ "$SW_CODE" != "200" ] || \
+   [ "$CAPTURE_WORKER_CODE" != "200" ] || [ "$OPENCV_CODE" != "200" ]; then
+  echo "❌ Static assets unavailable (icon $ICON_CODE, SW $SW_CODE, capture worker $CAPTURE_WORKER_CODE, OpenCV $OPENCV_CODE)"
   exit 1
 fi
-echo "✅ Manifest, icon, and service worker are public"
+echo "✅ Manifest, PWA assets, and capture runtime are public"
 
 # Login test
 echo "Testing POST /api/auth/login..."
@@ -89,6 +97,24 @@ fi
 echo "Testing GET /api/groups..."
 GROUPS_BODY=$(curl -sk "${CURL_RESOLVE[@]}" -b "$COOKIE_FILE" "${TARGET_URL}/api/groups")
 echo "Groups response: $GROUPS_BODY"
+
+# Exercise the spread-first Book columns/serializer even when the library is empty.
+echo "Testing GET /api/books spread contract..."
+BOOKS_BODY=$(curl -sk "${CURL_RESOLVE[@]}" -b "$COOKIE_FILE" "${TARGET_URL}/api/books")
+python3 -c '
+import json
+import sys
+
+books = json.load(sys.stdin)
+assert isinstance(books, list)
+for book in books:
+    assert book.get("pageMode") in {"SINGLE_PAGE", "DOUBLE_SPREAD"}
+    assert book.get("publicationStatus") in {"DRAFT", "PUBLISHED"}
+    assert isinstance(book.get("spreadCount"), int)
+    assert isinstance(book.get("layoutRevision"), int) and book["layoutRevision"] >= 1
+    assert isinstance(book.get("contentRevision"), int) and book["contentRevision"] >= 1
+' <<< "$BOOKS_BODY"
+echo "✅ Spread-first book contract ready"
 
 # Readers test
 echo "Testing GET /api/readers..."

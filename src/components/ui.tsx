@@ -3,7 +3,7 @@
 import { clsx } from "clsx";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2, RotateCw } from "lucide-react";
+import { ArrowRight, Loader2, Maximize2, RotateCw, Smartphone } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useOrientation, type AppOrientation } from "@/lib/useOrientation";
 
@@ -15,27 +15,36 @@ export type { AppOrientation } from "@/lib/useOrientation";
  * layout variables to Header, Content and BottomBar without making route components care about
  * device breakpoints.
  *
- * Orientation is handled by `useOrientation`: locked by default, with a rotate button offered
- * only when the device is physically turned. Parent mode stays portrait — it is a forms-and-lists
- * studio with nothing to gain from landscape.
+ * Child and reader screens share one strict landscape contract. Browsers that cannot lock the
+ * viewport get a blocking, accessible rotate/install gate instead of a compromised portrait UI.
  */
 export function Screen({
   children,
   mode = "child",
   className,
   onOrientationChange,
+  onLandscapeBlockedChange,
+  landscapeOnly,
 }: {
   children: ReactNode;
   mode?: "child" | "parent" | "dark";
   className?: string;
   onOrientationChange?: (orientation: AppOrientation) => void;
+  onLandscapeBlockedChange?: (blocked: boolean) => void;
+  landscapeOnly?: boolean;
 }) {
-  const rotatable = mode !== "parent";
-  const { orientation, suggestion, apply, dismiss } = useOrientation({ rotatable });
+  const enforceLandscape = landscapeOnly ?? (mode === "child" || mode === "dark");
+  const { orientation, lockState, requestLandscape, blocked } = useOrientation({
+    landscapeOnly: enforceLandscape,
+  });
 
   useEffect(() => {
     onOrientationChange?.(orientation);
   }, [onOrientationChange, orientation]);
+
+  useEffect(() => {
+    onLandscapeBlockedChange?.(blocked);
+  }, [blocked, onLandscapeBlockedChange]);
 
   const bg =
     mode === "parent" ? "bg-cream-parent" : mode === "dark" ? "bg-night" : "bg-cream";
@@ -43,6 +52,7 @@ export function Screen({
     <div className={clsx("app-viewport", `app-viewport--${mode}`)}>
       <div
         data-orientation={orientation}
+        data-landscape-blocked={blocked || undefined}
         className={clsx(
           "app-screen",
           `app-screen--${mode}`,
@@ -51,32 +61,40 @@ export function Screen({
           className,
         )}
       >
-        {children}
-        {suggestion && (
-          <div className="orientation-offer">
+        <div className={blocked ? "landscape-hidden" : "contents"} inert={blocked || undefined}>
+          {children}
+        </div>
+        {blocked && (
+          <div className="landscape-gate" role="dialog" aria-modal="true" aria-labelledby="landscape-title">
+            <div className="landscape-gate__art" aria-hidden="true">
+              <Smartphone className="landscape-gate__phone" strokeWidth={1.7} />
+              <RotateCw className="landscape-gate__arrow" strokeWidth={2.4} />
+            </div>
+            <h1 id="landscape-title" className="font-display text-2xl font-extrabold sm:text-3xl">
+              گوشی را افقی بگیر
+            </h1>
+            <p className="mt-1 max-w-md text-sm leading-6 text-current/65 sm:text-base">
+              قصه‌ها در نمای افقی مثل یک کتاب واقعی باز می‌شوند.
+            </p>
             <button
               type="button"
-              onClick={apply}
-              onDoubleClick={dismiss}
-              aria-label={
-                suggestion === "landscape"
-                  ? "چرخاندن برنامه به حالت افقی"
-                  : "چرخاندن برنامه به حالت عمودی"
-              }
-              className={clsx(
-                "grid h-14 w-14 place-items-center rounded-full shadow-lg backdrop-blur-md transition-transform active:scale-95",
-                mode === "dark"
-                  ? "border border-white/20 bg-black/60 text-white"
-                  : "border border-hairline bg-surface/95 text-accent-2",
-              )}
+              onClick={() => void requestLandscape()}
+              disabled={lockState === "locking"}
+              aria-label="باز کردن نمای افقی"
+              className="hcta mt-5 flex min-h-14 items-center gap-2 rounded-full px-7 text-base font-extrabold disabled:opacity-60"
             >
-              <RotateCw
-                className={clsx(
-                  "h-6 w-6",
-                  suggestion === "landscape" ? "rotate-90" : "-rotate-90",
-                )}
-              />
+              {lockState === "locking" ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-5 w-5" aria-hidden="true" />
+              )}
+              باز کردن نمای افقی
             </button>
+            {lockState === "unsupported" && (
+              <p className="mt-3 text-xs text-current/50">
+                اگر صفحه نچرخید، چرخش خودکار گوشی را روشن کن یا برنامه را نصب کن.
+              </p>
+            )}
           </div>
         )}
       </div>

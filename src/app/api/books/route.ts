@@ -4,16 +4,8 @@ import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { bookCreateSchema } from "@/lib/validation";
 import { serializeBookDetail, serializeStoryLibraryItem } from "@/lib/serialize";
 import { DEFAULT_THEME_KEY } from "@/lib/themes";
-
-const bookDetailInclude = {
-  group: true,
-  pages: { orderBy: { index: "asc" as const } },
-  readings: {
-    where: notDeleted,
-    orderBy: { createdAt: "asc" as const },
-    include: { reader: true },
-  },
-};
+import { bookDetailInclude } from "@/lib/book-query";
+import { revisionHeaders } from "@/lib/revisions";
 
 // GET /api/books — the flat parent story library (worlds remain an invisible placement detail).
 export async function GET() {
@@ -25,7 +17,13 @@ export async function GET() {
       orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
       include: {
         group: true,
-        _count: { select: { pages: true, readings: { where: notDeleted } } },
+        _count: {
+          select: {
+            pages: { where: { kind: "IMAGE" } },
+            spreads: true,
+            readings: { where: notDeleted },
+          },
+        },
       },
     });
     return ok(
@@ -34,6 +32,7 @@ export async function GET() {
           book,
           book._count.pages,
           book._count.readings,
+          book._count.spreads,
         ),
       ),
     );
@@ -48,7 +47,8 @@ export async function POST(req: NextRequest) {
   if (denied) return denied;
   try {
     const body = await req.json().catch(() => ({}));
-    const { name, description, groupId: requestedGroupId } = bookCreateSchema.parse(body);
+    const { name, description, groupId: requestedGroupId, pageMode } =
+      bookCreateSchema.parse(body);
 
     const book = await orderedTransaction("book-display-order", async (tx) => {
       let group = requestedGroupId
@@ -72,13 +72,17 @@ export async function POST(req: NextRequest) {
           name,
           description,
           groupId: group.id,
+          pageMode,
           sortOrder: (max._max.sortOrder ?? -1) + 1,
         },
         include: bookDetailInclude,
       });
     });
     if (!book) return jsonError(NOT_FOUND, 404);
-    return ok(serializeBookDetail(book), { status: 201 });
+    return ok(serializeBookDetail(book), {
+      status: 201,
+      headers: revisionHeaders(book.contentRevision),
+    });
   } catch (err) {
     return handleError(err);
   }

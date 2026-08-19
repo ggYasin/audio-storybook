@@ -10,7 +10,9 @@ ENV DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build
 
 RUN npm config set fetch-retries 5 && npm install -g pnpm@9.15.4
 
-COPY package.json pnpm-lock.yaml .npmrc ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY patches ./patches/
+COPY scripts/patch-page-flip.mjs ./scripts/patch-page-flip.mjs
 COPY prisma ./prisma/
 COPY prisma.config.ts ./
 COPY src/lib/database-url.ts ./src/lib/database-url.ts

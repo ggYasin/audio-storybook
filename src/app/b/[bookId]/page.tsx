@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Pause, Play, Sparkles, Volume2 } from "lucide-react";
 import { clsx } from "clsx";
@@ -11,15 +11,20 @@ import {
   BackButton,
   Loading,
   Avatar,
-  type AppOrientation,
 } from "@/components/ui";
 import { EmptyState } from "@/components/overlays";
 import { BookCover } from "@/components/BookCover";
 import { useBook } from "@/lib/hooks";
+import { apiGet } from "@/lib/client";
 import { useAutomaticStoryCache } from "@/lib/useOffline";
+import {
+  compileChildSpreads,
+  compileSpreadCues,
+  isChildReadingReady,
+} from "@/lib/childBook";
 import { themeGradient } from "@/lib/themes";
 import { t } from "@/lib/strings";
-import type { ReadingSummaryDTO } from "@/lib/types";
+import type { ReadingDetailDTO, ReadingSummaryDTO } from "@/lib/types";
 
 const PREVIEW_LENGTH_MS = 2400;
 
@@ -31,12 +36,68 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
   const { bookId } = use(params);
   const router = useRouter();
   const { data: book, isLoading } = useBook(bookId);
-  useAutomaticStoryCache(bookId);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const [previewingId, setPreviewingId] = useState<string | null>(null);
-  const [orientation, setOrientation] = useState<AppOrientation>("portrait");
-  const landscape = orientation === "landscape";
+  const [validatedReadings, setValidatedReadings] = useState<ReadingSummaryDTO[] | null>(null);
+  const spreads = useMemo(() => (book ? compileChildSpreads(book) : []), [book]);
+  const childBookReady = Boolean(
+    book?.schemaVersion === 2 &&
+      book.publicationStatus === "PUBLISHED" &&
+      spreads.length > 0 &&
+      book.spreadCount === spreads.length,
+  );
+  useAutomaticStoryCache(childBookReady ? bookId : "");
+  const candidateReadings = useMemo(
+    () =>
+      childBookReady
+        ? book?.readings.filter(
+            (reading) =>
+              reading.timingStatus === "READY" &&
+              reading.timedLayoutRevision === book.layoutRevision &&
+              reading.spreadCount === spreads.length,
+          ) ?? []
+        : [],
+    [book, childBookReady, spreads.length],
+  );
+
+  // Book summaries intentionally stay compact, so validate each candidate's stable cue set before
+  // showing or auto-opening it. This also protects direct URLs when stale offline data is present.
+  useEffect(() => {
+    let active = true;
+    setValidatedReadings(null);
+    if (!book || !childBookReady || candidateReadings.length === 0) {
+      setValidatedReadings([]);
+      return () => {
+        active = false;
+      };
+    }
+
+    void Promise.all(
+      candidateReadings.map(async (summary) => {
+        try {
+          const detail = await apiGet<ReadingDetailDTO>(`/api/readings/${summary.id}`);
+          const cues = compileSpreadCues(detail, spreads, book.pageMode);
+          return isChildReadingReady(book, detail, spreads, cues) ? summary : null;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((results) => {
+      if (active) {
+        setValidatedReadings(
+          results.filter((reading): reading is ReadingSummaryDTO => reading !== null),
+        );
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [book, candidateReadings, childBookReady, spreads]);
+
+  const readyReadings = validatedReadings ?? [];
+  const validatingReadings = childBookReady && validatedReadings === null;
 
   const stopPreview = () => {
     if (previewTimerRef.current !== null) {
@@ -66,10 +127,10 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
   );
 
   useEffect(() => {
-    if (book?.readings.length === 1) {
-      router.replace(`/b/${bookId}/r/${book.readings[0].id}`);
+    if (readyReadings.length === 1) {
+      router.replace(`/b/${bookId}/r/${readyReadings[0].id}`);
     }
-  }, [book, bookId, router]);
+  }, [bookId, readyReadings, router]);
 
   const togglePreview = (reading: ReadingSummaryDTO) => {
     if (previewingId === reading.id) {
@@ -93,53 +154,44 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
   };
 
   return (
-    <Screen
-      mode="child"
-      onOrientationChange={setOrientation}
-    >
+    <Screen mode="child">
       <Header
         title={book?.name ?? ""}
         back={<BackButton href={book ? `/g/${book.groupId}` : "/"} />}
         display
       />
-      <Content className="px-4 pb-10 sm:px-6 md:px-8">
-        <div className="mx-auto w-full max-w-[1120px]">
+      <Content className="overflow-y-hidden px-4 pb-4 sm:px-6 md:px-8">
+        <div className="mx-auto h-full w-full max-w-[1240px]">
           {isLoading ? (
             <Loading />
           ) : !book ? (
             <EmptyState icon={<BookOpen className="h-11 w-11" />} title={t.genericError} />
-          ) : book.readings.length === 1 ? (
-            <Loading />
-          ) : book.readings.length === 0 ? (
+          ) : !childBookReady ? (
             <EmptyState
               icon={<BookOpen className="h-11 w-11" />}
-              title={t.emptyNoReadings}
-              hint={t.emptyNoReadingsHint}
+              title="این قصه هنوز آماده نیست"
+              hint="یک بزرگ‌تر باید صفحه‌ها و صدای قصه را کامل کند."
+            />
+          ) : validatingReadings || readyReadings.length === 1 ? (
+            <Loading />
+          ) : readyReadings.length === 0 ? (
+            <EmptyState
+              icon={<BookOpen className="h-11 w-11" />}
+              title="این قصه هنوز آماده نیست"
+              hint="یک بزرگ‌تر باید زمان ورق‌خوردن همهٔ صفحه‌ها را کامل کند."
             />
           ) : (
-            <div
-              className={`grid items-stretch pt-2 ${landscape ? "gap-4" : "gap-5 md:gap-7 lg:gap-10"}`}
-              style={{
-                gridTemplateColumns: landscape
-                  ? "minmax(210px, 0.78fr) minmax(320px, 1.22fr)"
-                  : "minmax(0, 1fr)",
-              }}
-            >
+            <div className="grid h-full min-h-0 grid-cols-[minmax(12rem,0.72fr)_minmax(20rem,1.45fr)] items-stretch gap-4 pt-1">
               <BookHero
                 id={book.id}
                 name={book.name}
                 description={book.description}
                 coverUrl={book.coverUrl}
                 theme={book.groupTheme}
-                compact={landscape}
               />
 
-              <section className={`flex min-w-0 flex-col justify-center bg-white/70 p-4 shadow-soft backdrop-blur-sm ${
-                landscape
-                  ? "min-h-0 rounded-[24px] md:min-h-0! md:p-4"
-                  : "rounded-[28px] sm:p-5 md:min-h-[480px] md:rounded-[32px] md:p-7"
-              }`}>
-                <div className="mb-5 text-center md:mb-6 md:text-right">
+              <section className="flex min-h-0 min-w-0 flex-col justify-center rounded-[24px] bg-white/70 p-4 shadow-soft backdrop-blur-sm">
+                <div className="mb-3 text-right">
                   <span className="mb-2 inline-grid h-10 w-10 place-items-center rounded-full bg-fill-2 text-accent-2">
                     <Volume2 className="h-5 w-5" aria-hidden="true" />
                   </span>
@@ -150,8 +202,8 @@ export default function ReaderPickerPage({ params }: { params: Promise<{ bookId:
                     صدای دوست‌داشتنی‌ات را انتخاب کن
                   </p>
                 </div>
-                <div className="grid gap-3 xl:grid-cols-2">
-                  {book.readings.map((reading, index) => (
+                <div className="no-scrollbar grid min-h-0 gap-3 overflow-y-auto xl:grid-cols-2">
+                  {readyReadings.map((reading, index) => (
                     <ReaderChoice
                       key={reading.id}
                       reading={reading}
@@ -177,23 +229,16 @@ function BookHero({
   description,
   coverUrl,
   theme,
-  compact,
 }: {
   id: string;
   name: string;
   description: string;
   coverUrl: string | null;
   theme: string;
-  compact: boolean;
 }) {
   return (
     <section
-      className={clsx(
-        "relative flex items-center justify-center overflow-hidden",
-        compact
-          ? "min-h-0 rounded-[24px] p-4 sm:min-h-0 md:min-h-0!"
-          : "min-h-[300px] rounded-[28px] p-6 sm:min-h-[360px] md:min-h-[480px] md:rounded-[32px] md:p-9",
-      )}
+      className="relative flex min-h-0 items-center justify-center overflow-hidden rounded-[24px] p-4"
       style={{ backgroundImage: themeGradient(theme) }}
     >
       <div
@@ -215,10 +260,10 @@ function BookHero({
           name={name}
           coverUrl={coverUrl}
           fluid
-          className="w-[42%] min-w-[128px] max-w-[205px]"
+          className="w-[44%] min-w-[88px] max-w-[165px]"
           coverClassName="rounded-[16px] shadow-[0_24px_40px_-18px_rgba(37,26,43,0.75)] md:rounded-[20px]"
         />
-        <h1 className="mt-5 text-center font-display text-[24px] font-extrabold leading-tight text-white drop-shadow-sm md:text-[30px]">
+        <h1 className="mt-3 text-center font-display text-[22px] font-extrabold leading-tight text-white drop-shadow-sm md:text-[28px]">
           {name}
         </h1>
         {description.trim() && (

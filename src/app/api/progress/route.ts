@@ -2,18 +2,28 @@ import { NextRequest } from "next/server";
 import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { mediaUrl } from "@/lib/media";
-import { normalizePlaybackProgress } from "@/lib/progress";
+import {
+  imageOrdinalForSpread,
+  normalizeSpreadPlaybackProgress,
+  spreadIndexForLegacyImageOrdinal,
+} from "@/lib/progress";
 import type { ContinueStoryDTO } from "@/lib/types";
 import { playbackProgressSchema } from "@/lib/validation";
 
 const progressInclude = {
+  spread: true,
   reading: {
     include: {
       reader: true,
       book: {
         include: {
           group: true,
-          _count: { select: { pages: true } },
+          _count: {
+            select: {
+              pages: { where: { kind: "IMAGE" as const } },
+              spreads: true,
+            },
+          },
         },
       },
     },
@@ -38,6 +48,10 @@ function serializeContinueStory(
     positionSec: progress.positionSec,
     pageIndex: progress.pageIndex,
     pageCount: reading.book._count.pages,
+    spreadId: progress.spreadId,
+    spreadIndex: progress.spread?.index ?? 0,
+    spreadCount: reading.book._count.spreads,
+    layoutRevision: progress.layoutRevision,
     durationSec: reading.durationSec,
     completed: progress.completed,
     updatedAt: progress.updatedAt.toISOString(),
@@ -51,8 +65,11 @@ function findLatestProgress(readingId?: string) {
       reading: {
         id: readingId,
         deletedAt: null,
+        // Never surface a stale checkpoint from a narration invalidated by a layout edit.
+        timingStatus: "READY",
         book: {
           deletedAt: null,
+          publicationStatus: readingId ? undefined : "PUBLISHED",
           group: { deletedAt: null },
         },
       },
@@ -84,24 +101,90 @@ export async function PUT(req: NextRequest) {
       where: {
         id: input.readingId,
         deletedAt: null,
+        timingStatus: "READY",
         book: { deletedAt: null, group: { deletedAt: null } },
       },
-      include: { book: { include: { _count: { select: { pages: true } } } } },
+      include: {
+        book: {
+          include: {
+            spreads: { orderBy: { index: "asc" } },
+            pages: {
+              where: { kind: "IMAGE" },
+              orderBy: { index: "asc" },
+              select: { spreadId: true },
+            },
+            _count: {
+              select: {
+                pages: { where: { kind: "IMAGE" } },
+                spreads: true,
+              },
+            },
+          },
+        },
+      },
     });
     if (!reading) return jsonError(NOT_FOUND, 404);
+    if (reading.timedLayoutRevision !== reading.book.layoutRevision) {
+      return jsonError("زمان‌بندی این خوانش با چیدمان فعلی هماهنگ نیست.", 409);
+    }
 
-    const state = normalizePlaybackProgress(
-      input,
+    if (
+      input.layoutRevision !== undefined &&
+      input.layoutRevision !== reading.book.layoutRevision
+    ) {
+      return jsonError("چیدمان کتاب تغییر کرده است؛ کتاب را دوباره باز کنید.", 409);
+    }
+    const requestedSpreadIndex = input.spreadId
+      ? reading.book.spreads.findIndex((spread) => spread.id === input.spreadId)
+      : input.spreadIndex ??
+        spreadIndexForLegacyImageOrdinal(
+          input.pageIndex ?? 0,
+          reading.book.pageMode,
+          reading.book.pages,
+          reading.book.spreads,
+        );
+    if (input.spreadId && requestedSpreadIndex < 0) {
+      return jsonError("ورق انتخاب‌شده به این کتاب مربوط نیست.", 422);
+    }
+    const state = normalizeSpreadPlaybackProgress(
+      { ...input, spreadIndex: requestedSpreadIndex },
       reading.durationSec,
-      reading.book._count.pages,
+      reading.book._count.spreads,
+    );
+    const spread = reading.book.spreads[state.spreadIndex] ?? null;
+    const pageIndex = imageOrdinalForSpread(
+      spread?.id,
+      state.spreadIndex,
+      reading.book.pageMode,
+      reading.book.pages,
     );
     const progress = await prisma.playbackProgress.upsert({
       where: { readingId: reading.id },
-      create: { readingId: reading.id, ...state },
-      update: state,
+      create: {
+        readingId: reading.id,
+        positionSec: state.positionSec,
+        pageIndex,
+        spreadId: spread?.id,
+        layoutRevision: reading.book.layoutRevision,
+        completed: state.completed,
+      },
+      update: {
+        positionSec: state.positionSec,
+        pageIndex,
+        spreadId: spread?.id,
+        layoutRevision: reading.book.layoutRevision,
+        completed: state.completed,
+      },
     });
 
-    return ok({ saved: true, ...state, updatedAt: progress.updatedAt.toISOString() });
+    return ok({
+      saved: true,
+      ...state,
+      pageIndex,
+      spreadId: spread?.id ?? null,
+      layoutRevision: reading.book.layoutRevision,
+      updatedAt: progress.updatedAt.toISOString(),
+    });
   } catch (err) {
     return handleError(err);
   }

@@ -4,9 +4,56 @@ export type NormalizedPlaybackProgress = {
   completed: boolean;
 };
 
+export type NormalizedSpreadPlaybackProgress = NormalizedPlaybackProgress & {
+  spreadIndex: number;
+};
+
+type ProgressPageMode = "SINGLE_PAGE" | "DOUBLE_SPREAD";
+type ProgressSpreadRef = { id: string };
+type ProgressImagePageRef = { spreadId: string | null };
+
+/** Resolve an IMAGE-only legacy page ordinal through canonical spread membership. */
+export function spreadIndexForLegacyImageOrdinal(
+  pageIndex: number,
+  pageMode: ProgressPageMode,
+  imagePages: readonly ProgressImagePageRef[],
+  spreads: readonly ProgressSpreadRef[],
+): number {
+  const safePageIndex = Math.max(0, Math.trunc(pageIndex));
+  if (imagePages.length > 0) {
+    const image = imagePages[Math.min(safePageIndex, imagePages.length - 1)];
+    const mapped = image?.spreadId
+      ? spreads.findIndex((spread) => spread.id === image.spreadId)
+      : -1;
+    if (mapped >= 0) return mapped;
+  }
+  // Compatibility for a rolling deployment before Page.spreadId has been backfilled.
+  return pageMode === "SINGLE_PAGE" ? Math.floor(safePageIndex / 2) : safePageIndex;
+}
+
+/** Canonical legacy compatibility ordinal for the first photographed page in a spread. */
+export function imageOrdinalForSpread(
+  spreadId: string | null | undefined,
+  fallbackSpreadIndex: number,
+  pageMode: ProgressPageMode,
+  imagePages: readonly ProgressImagePageRef[],
+): number {
+  if (spreadId) {
+    const ordinal = imagePages.findIndex((page) => page.spreadId === spreadId);
+    if (ordinal >= 0) return ordinal;
+  }
+  return pageMode === "SINGLE_PAGE"
+    ? Math.max(0, Math.trunc(fallbackSpreadIndex)) * 2
+    : Math.max(0, Math.trunc(fallbackSpreadIndex));
+}
+
 export type LocalPlaybackProgress = NormalizedPlaybackProgress & {
   readingId: string;
   updatedAt: number;
+  /** V2 identity survives inserted alignment blanks and page re-pairing. */
+  spreadId?: string;
+  spreadIndex?: number;
+  layoutRevision?: number;
   /** Server checkpoint this offline change was based on; avoids comparing device clocks. */
   baseServerUpdatedAt?: string | null;
 };
@@ -40,6 +87,9 @@ export function readLocalPlaybackProgress(readingId: string): LocalPlaybackProgr
       !Number.isInteger(value.pageIndex) ||
       typeof value.completed !== "boolean" ||
       !Number.isFinite(value.updatedAt) ||
+      !(value.spreadId === undefined || typeof value.spreadId === "string") ||
+      !(value.spreadIndex === undefined || Number.isInteger(value.spreadIndex)) ||
+      !(value.layoutRevision === undefined || Number.isInteger(value.layoutRevision)) ||
       !(
         value.baseServerUpdatedAt === undefined ||
         value.baseServerUpdatedAt === null ||
@@ -113,5 +163,22 @@ export function normalizePlaybackProgress(
     positionSec,
     pageIndex,
     completed: Boolean(input.completed),
+  };
+}
+
+export function normalizeSpreadPlaybackProgress(
+  input: { positionSec: number; spreadIndex: number; completed?: boolean },
+  durationSec: number,
+  spreadCount: number,
+): Omit<NormalizedSpreadPlaybackProgress, "pageIndex"> {
+  const normalized = normalizePlaybackProgress(
+    { positionSec: input.positionSec, pageIndex: input.spreadIndex, completed: input.completed },
+    durationSec,
+    spreadCount,
+  );
+  return {
+    positionSec: normalized.positionSec,
+    spreadIndex: normalized.pageIndex,
+    completed: normalized.completed,
   };
 }

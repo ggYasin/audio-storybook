@@ -18,6 +18,17 @@ export const UNAUTH = "برای دسترسی باید وارد شوید.";
 export const NOT_FOUND = "موردی پیدا نشد.";
 export const SERVER_ERROR = "خطای سرور رخ داد.";
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly payload?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 /** Guard: returns a 401 response if not authenticated, otherwise null. */
 export async function requireAuth(): Promise<NextResponse | null> {
   if (await isAuthenticated()) return null;
@@ -38,6 +49,9 @@ export function withAuth(handler: () => Promise<NextResponse>) {
 }
 
 export function handleError(err: unknown): NextResponse {
+  if (err instanceof ApiError) {
+    return NextResponse.json({ error: err.message, ...err.payload }, { status: err.status });
+  }
   if (err instanceof ZodError) {
     const first = err.issues[0]?.message || "ورودی نامعتبر است.";
     return jsonError(first, 422);
@@ -60,5 +74,8 @@ export function handleError(err: unknown): NextResponse {
   };
   console.error("[API_ERROR]", JSON.stringify(errorObj));
 
-  return NextResponse.json({ error: SERVER_ERROR, details: errorObj }, { status: 500 });
+  // Keep diagnostics in server logs only. Returning exception messages/stacks would expose
+  // filesystem paths and implementation details to every signed-in child device, and may also
+  // surface English internals in an otherwise Persian-only UI.
+  return NextResponse.json({ error: SERVER_ERROR }, { status: 500 });
 }

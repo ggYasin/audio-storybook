@@ -11,6 +11,38 @@ datasource db {
   provider = "postgresql"
 }
 
+enum BookPageMode {
+  SINGLE_PAGE
+  DOUBLE_SPREAD
+}
+
+enum BookPublicationStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum SpreadSide {
+  RIGHT
+  LEFT
+  FULL
+}
+
+enum PageKind {
+  IMAGE
+  BLANK
+}
+
+enum BlankRole {
+  ALIGNMENT
+  PADDING
+}
+
+enum ReadingTimingStatus {
+  DRAFT
+  READY
+  NEEDS_REVIEW
+}
+
 // The single owner account's mutable credential. The initial password remains configured through
 // the environment; once changed in Settings, only this scrypt hash is used.
 model AccountCredential {
@@ -46,7 +78,12 @@ model Book {
   sortOrder   Int       @default(0)
   groupId     String
   group       Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  pageMode    BookPageMode         @default(SINGLE_PAGE)
+  layoutRevision Int               @default(1)
+  contentRevision Int              @default(1)
+  publicationStatus BookPublicationStatus @default(DRAFT)
   pages       Page[]
+  spreads     BookSpread[]
   readings    Reading[]
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
@@ -57,18 +94,54 @@ model Book {
   @@index([updatedAt(sort: Desc), createdAt(sort: Desc)], where: { deletedAt: null })
 }
 
-// An ordered page image of a book. `index` is 0-based; index 0 = page ۱ (rightmost).
-model Page {
+// The visible unit in child mode. A single-page book has RIGHT/LEFT slots; a photographed
+// double spread has one FULL slot which the reader clips into two animated leaves.
+model BookSpread {
   id        String   @id @default(cuid())
   bookId    String
   book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  imagePath String
   index     Int
+  pages     Page[]
+  cues      SpreadCue[]
+  progress  PlaybackProgress[]
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([bookId, index])
   @@index([bookId])
+}
+
+// An ordered page image of a book. `index` is 0-based; index 0 = page ۱ (rightmost).
+model Page {
+  id        String   @id @default(cuid())
+  bookId    String
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  spreadId  String?
+  spread    BookSpread? @relation(fields: [spreadId], references: [id], onDelete: Restrict)
+  side      SpreadSide @default(RIGHT)
+  kind      PageKind   @default(IMAGE)
+  blankRole BlankRole?
+  imagePath String?
+  originalImagePath String?
+  thumbnailPath String?
+  width     Int?
+  height    Int?
+  mimeType  String?
+  byteSize  Int?
+  checksum  String?
+  editRecipe Json?     @db.JsonB
+  gutterRatio Float?
+  processingVersion Int @default(1)
+  clientImportId String?
+  index     Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([bookId, index])
+  @@unique([bookId, clientImportId])
+  @@unique([spreadId, side])
+  @@index([bookId])
+  @@index([spreadId])
 }
 
 // A person who reads (راوی): name + photo. Referenced by readings as «با صدای …».
@@ -95,7 +168,10 @@ model Reading {
   audioPath   String
   // Total playable duration in seconds (after trim).
   durationSec Float             @default(0)
+  timedLayoutRevision Int       @default(1)
+  timingStatus ReadingTimingStatus @default(DRAFT)
   syncPoints  SyncPoint[]
+  spreadCues  SpreadCue[]
   progress    PlaybackProgress?
   createdAt   DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime          @updatedAt @db.Timestamptz(3)
@@ -105,6 +181,25 @@ model Reading {
   @@index([readerId])
   @@index([bookId, createdAt], where: { deletedAt: null })
   @@index([readerId, createdAt], where: { deletedAt: null })
+}
+
+// Canonical timing contract: exactly one timestamp for every visible spread in a READY reading.
+// Legacy SyncPoint rows stay during the compatibility release.
+model SpreadCue {
+  id          String     @id @default(cuid())
+  readingId   String
+  reading     Reading    @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  spreadId    String?
+  spread      BookSpread? @relation(fields: [spreadId], references: [id], onDelete: SetNull)
+  timeSec     Float
+  spreadIndexSnapshot Int
+  spreadSignature String
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@unique([readingId, spreadId])
+  @@index([readingId])
+  @@index([spreadId])
 }
 
 // One timestamp per page for a reading: when to turn to page `pageIndex`.
@@ -130,9 +225,13 @@ model PlaybackProgress {
   reading     Reading  @relation(fields: [readingId], references: [id], onDelete: Cascade)
   positionSec Float    @default(0)
   pageIndex   Int      @default(0)
+  spreadId    String?
+  spread      BookSpread? @relation(fields: [spreadId], references: [id], onDelete: SetNull)
+  layoutRevision Int   @default(1)
   completed   Boolean  @default(false)
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([updatedAt(sort: Desc)], where: { completed: false })
+  @@index([spreadId])
 }

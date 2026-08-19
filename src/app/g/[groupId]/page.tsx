@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { use } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Sparkles } from "lucide-react";
 import {
@@ -8,7 +8,6 @@ import {
   Content,
   BackButton,
   Loading,
-  type AppOrientation,
 } from "@/components/ui";
 import { EmptyState } from "@/components/overlays";
 import { BookCover } from "@/components/BookCover";
@@ -21,15 +20,16 @@ export default function BookshelfPage({ params }: { params: Promise<{ groupId: s
   const { groupId } = use(params);
   const router = useRouter();
   const { data, isLoading } = useGroupWithBooks(groupId);
-  const [orientation, setOrientation] = useState<AppOrientation>("portrait");
-  const landscape = orientation === "landscape";
-  const books = data?.books.filter((book) => book.pageCount > 0 && book.readingCount > 0) ?? [];
+  const books =
+    data?.books.filter(
+      (book) =>
+        (book.spreadCount ?? book.pageCount) > 0 &&
+        book.readingCount > 0 &&
+        book.publicationStatus === "PUBLISHED",
+    ) ?? [];
 
   return (
-    <Screen
-      mode="child"
-      onOrientationChange={setOrientation}
-    >
+    <Screen mode="child">
       <header className="relative overflow-hidden">
         <div
           className="absolute inset-0 opacity-95"
@@ -40,11 +40,7 @@ export default function BookshelfPage({ params }: { params: Promise<{ groupId: s
           className="absolute -left-14 -top-20 h-52 w-52 rounded-full bg-white/15"
           aria-hidden="true"
         />
-        <div className={`relative mx-auto flex w-full max-w-[1280px] items-center gap-3 px-4 sm:px-6 md:px-8 ${
-          landscape
-            ? "min-h-20 pb-4 pt-2 md:min-h-20! md:pb-4"
-            : "min-h-[116px] pb-7 pt-4 md:min-h-[150px] md:pb-9"
-        }`}>
+        <div className="relative mx-auto flex min-h-20 w-full max-w-[1380px] items-center gap-3 px-4 pb-4 pt-2 sm:px-6 md:px-8">
           <BackButton href="/" />
           <div className="min-w-0 flex-1">
             <div className="mb-1 flex items-center gap-1.5 text-white/75">
@@ -68,8 +64,8 @@ export default function BookshelfPage({ params }: { params: Promise<{ groupId: s
         />
       </header>
 
-      <Content className="px-4 pb-10 pt-2 sm:px-6 md:px-8">
-        <div className="mx-auto w-full max-w-[1280px]">
+      <Content className="overflow-y-hidden px-4 pb-3 pt-1 sm:px-6 md:px-8">
+        <div className="mx-auto flex h-full w-full max-w-[1380px] min-w-0 flex-col">
           {isLoading ? (
             <Loading />
           ) : !data || books.length === 0 ? (
@@ -80,24 +76,19 @@ export default function BookshelfPage({ params }: { params: Promise<{ groupId: s
             />
           ) : (
             <>
-              <p className="mb-5 px-1 text-sm font-medium text-muted-2 md:mb-7 md:text-base">
+              <p className="mb-2 px-1 text-sm font-medium text-muted-2 md:text-base">
                 یک کتاب بردار و قصه را شروع کن
               </p>
-              <div
-                className={`grid ${landscape ? "gap-x-5 gap-y-4" : "gap-x-5 gap-y-8 sm:gap-x-8 sm:gap-y-10 lg:gap-x-10"}`}
-                style={{
-                  gridTemplateColumns: `repeat(${landscape ? 5 : 2}, minmax(0, 1fr))`,
-                }}
-              >
+              <div className="no-scrollbar flex min-h-0 flex-1 snap-x snap-mandatory items-center gap-5 overflow-x-auto px-2 pb-2 sm:gap-7">
                 {books.map((book) => (
-                  <div key={book.id} className="group flex min-w-0 flex-col items-center">
+                  <div key={book.id} className="group flex h-full max-h-[21rem] w-[clamp(8rem,17vw,12rem)] min-w-[8rem] shrink-0 snap-start flex-col items-center justify-center">
                     <BookCover
                       id={book.id}
                       name={book.name}
                       coverUrl={book.coverUrl}
                       onClick={() => router.push(`/b/${book.id}`)}
                       fluid
-                      className="relative z-10 w-full max-w-[170px] md:max-w-[190px]"
+                      className="relative z-10 max-h-[calc(100%-1.25rem)] w-full"
                       coverClassName="rounded-[14px] shadow-[0_16px_25px_-14px_rgba(70,59,49,0.75)] transition-transform duration-200 group-hover:-translate-y-1 md:rounded-[18px]"
                     />
                     <div

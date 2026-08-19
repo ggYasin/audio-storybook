@@ -19,7 +19,7 @@ export default function ReadingsPage({ params }: { params: Promise<{ bookId: str
   const deleteReading = useDeleteReading(bookId);
   const [deleting, setDeleting] = useState<ReadingSummaryDTO | null>(null);
 
-  const hasPages = (book?.pages.length ?? 0) > 0;
+  const hasPages = (book?.spreadCount ?? 0) > 0;
 
   return (
     <Screen mode="parent" className="max-w-none!">
@@ -133,8 +133,11 @@ function ReadingRow({
         <div className="min-w-0 flex-1">
           <p className="truncate text-[16px] font-bold text-ink">{t.withVoiceOf(reading.readerName)}</p>
           <p className="fa-num text-[13px] text-muted">
-            {formatDuration(reading.durationSec)} · <Num>{reading.pageCount}</Num> {t.page}
+            {formatDuration(reading.durationSec)} · <Num>{reading.spreadCount}</Num> ورق
           </p>
+          <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${reading.timingStatus === "READY" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800"}`}>
+            {reading.timingStatus === "READY" ? "آمادهٔ کودک" : "نیازمند بازبینی زمان‌ها"}
+          </span>
         </div>
         <button
           onClick={toggle}

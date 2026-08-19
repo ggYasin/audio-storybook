@@ -2,11 +2,14 @@
 
 import { defaultCache } from "@serwist/next/worker";
 import type { PrecacheEntry } from "serwist";
-import { Serwist, NetworkFirst, CacheFirst } from "serwist";
+import { CacheFirst, Serwist, NetworkFirst } from "serwist";
 
 declare const self: ServiceWorkerGlobalScope & {
   __SW_MANIFEST: (string | PrecacheEntry)[] | undefined;
 };
+
+const isOfflinePackageApi = (pathname: string) =>
+  /^\/api\/(?:books|readings)\/[^/]+$/.test(pathname);
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
@@ -15,28 +18,47 @@ const serwist = new Serwist({
   navigationPreload: true,
   runtimeCaching: [
 
-    // API GET routes (Groups, Books, Readings, Readers) -> NetworkFirst with fallback to cache
+    // Stable story-detail URLs fall back to the explicitly published atomic package. Successful
+    // browsing responses are deliberately not written here: doing so could pair a new DTO with
+    // the previous revision's media.
     {
-      matcher: ({ url }) => url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/media/"),
+      matcher: ({ url, request }) =>
+        request.method === "GET" && isOfflinePackageApi(url.pathname),
       handler: new NetworkFirst({
-        cacheName: "api-data-v1",
+        cacheName: "api-data-v2",
         plugins: [
           {
-            cacheWillUpdate: async ({ response }) => {
-              if (response && response.status === 200) return response;
-              return null;
-            },
+            cacheWillUpdate: async () => null,
           },
         ],
         networkTimeoutSeconds: 5,
       }),
     },
-    // Media files -> CacheFirst (populated explicitly via Offline Store download manager)
+    // Non-package API data may use ordinary runtime caching without weakening story atomicity.
     {
-      matcher: ({ url }) => url.pathname.startsWith("/api/media/"),
+      matcher: ({ url, request }) =>
+        request.method === "GET" &&
+        url.pathname.startsWith("/api/") &&
+        !url.pathname.startsWith("/api/media/") &&
+        !isOfflinePackageApi(url.pathname),
       handler: new NetworkFirst({
-        cacheName: "offline-media-v1",
-        networkTimeoutSeconds: 10,
+        cacheName: "api-runtime-v2",
+        plugins: [
+          {
+            cacheWillUpdate: async ({ response }) =>
+              response?.status === 200 ? response : null,
+          },
+        ],
+        networkTimeoutSeconds: 5,
+      }),
+    },
+    // Explicitly downloaded assets stay pinned to their package revision. A cache miss still
+    // reaches the network, but ordinary browsing is never added to this managed cache.
+    {
+      matcher: ({ url, request }) =>
+        request.method === "GET" && url.pathname.startsWith("/api/media/"),
+      handler: new CacheFirst({
+        cacheName: "offline-media-v2",
         plugins: [
           {
             // Don't auto-cache network responses — only the download manager
@@ -51,6 +73,14 @@ const serwist = new Serwist({
     },
     ...defaultCache,
   ],
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    Promise.all(["offline-media-v1", "api-data-v1"].map((name) => caches.delete(name))).then(
+      () => undefined,
+    ),
+  );
 });
 
 serwist.addEventListeners();

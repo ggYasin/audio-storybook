@@ -184,22 +184,72 @@ button:disabled {
   max-width: var(--screen-max-width);
 }
 
-/*
- * The rotate offer: shown only while the device is being held the other way, so it stays out of
- * the way the rest of the time. It sits clear of the bottom bar's controls.
- */
-.orientation-offer {
-  position: absolute;
-  z-index: 45;
-  inset-inline-end: max(0.75rem, env(safe-area-inset-right));
-  inset-block-end: max(4.75rem, calc(env(safe-area-inset-bottom) + 4.5rem));
-  animation: orientation-offer-in 220ms ease-out;
+/* A real orientation guard: child content is never laid out or announced behind this gate. */
+.landscape-hidden {
+  display: contents;
+  visibility: hidden;
 }
 
-@keyframes orientation-offer-in {
+.landscape-gate {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding:
+    max(1.5rem, env(safe-area-inset-top))
+    max(1.5rem, env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom))
+    max(1.5rem, env(safe-area-inset-left));
+  text-align: center;
+  color: var(--color-ink);
+  background:
+    radial-gradient(circle at 25% 20%, rgba(246, 179, 106, 0.32), transparent 18rem),
+    radial-gradient(circle at 80% 80%, rgba(188, 166, 221, 0.3), transparent 20rem),
+    var(--color-bg-child);
+  animation: landscape-gate-in 220ms ease-out;
+}
+
+.app-screen--dark .landscape-gate {
+  color: white;
+  background:
+    radial-gradient(circle at 25% 20%, rgba(246, 179, 106, 0.18), transparent 18rem),
+    radial-gradient(circle at 80% 80%, rgba(138, 108, 181, 0.2), transparent 20rem),
+    var(--color-dark-surface);
+}
+
+.landscape-gate__art {
+  position: relative;
+  width: 8rem;
+  height: 6rem;
+  margin-bottom: 0.5rem;
+}
+
+.landscape-gate__phone {
+  position: absolute;
+  inset-inline-start: 2rem;
+  top: 0;
+  width: 3.25rem;
+  height: 5.25rem;
+  transform: rotate(90deg);
+  color: var(--color-accent-2);
+}
+
+.landscape-gate__arrow {
+  position: absolute;
+  inset-inline-end: 0.5rem;
+  bottom: 0.25rem;
+  width: 2rem;
+  height: 2rem;
+  color: var(--color-accent-2);
+}
+
+@keyframes landscape-gate-in {
   from {
     opacity: 0;
-    transform: scale(0.8);
+    transform: scale(0.98);
   }
   to {
     opacity: 1;
@@ -208,7 +258,7 @@ button:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .orientation-offer {
+  .landscape-gate {
     animation: none;
   }
 }
@@ -298,6 +348,493 @@ button:disabled {
 .gesture-surface {
   touch-action: pan-y pinch-zoom;
   overscroll-behavior-inline: contain;
+}
+
+/* Canonical open-book surface used by the child reader and parent preview/recording tools. */
+.page-turn-book {
+  position: relative;
+  width: min(100%, calc((100dvh - 2rem) * 1.94));
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1.94 / 1;
+  overflow: visible;
+  touch-action: none;
+  contain: layout paint style;
+  filter: drop-shadow(0 1.4rem 2rem rgba(0, 0, 0, 0.32));
+}
+
+.page-flip-engine,
+.page-flip-engine > .stf__wrapper,
+.page-turn-book > .book-spread {
+  width: 100%;
+  height: 100%;
+}
+
+.page-flip-engine {
+  position: absolute;
+  inset: 0;
+}
+
+.page-flip-engine .stf__block {
+  border-radius: clamp(0.65rem, 1.5vw, 1.25rem);
+  overflow: hidden;
+}
+
+.book-spread {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgba(78, 61, 43, 0.2);
+  border-radius: clamp(0.65rem, 1.5vw, 1.25rem);
+  background: #f5eddf;
+  box-shadow:
+    0 1.25rem 3rem -1.35rem rgba(0, 0, 0, 0.72),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+.book-spread--fallback {
+  animation: book-spread-arrive 220ms ease-out;
+}
+
+.book-spread--empty {
+  place-items: center;
+  color: rgba(70, 59, 49, 0.38);
+}
+
+.book-leaf {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, rgba(79, 57, 35, 0.06), transparent 8%, transparent 92%, rgba(79, 57, 35, 0.04)),
+    #fffdf7;
+}
+
+.book-leaf--right {
+  grid-column: 1;
+  border-inline-end: 1px solid rgba(70, 50, 35, 0.14);
+}
+
+.book-leaf--left {
+  grid-column: 2;
+}
+
+.book-leaf--engine {
+  position: absolute;
+  background: #fffdf7;
+}
+
+.book-leaf__image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fffdf7;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Two leaves crop one decoded wide image; no seam-producing duplicate server assets. */
+.book-leaf__image--wide-left,
+.book-leaf__image--wide-right {
+  width: 200%;
+  max-width: none;
+  object-fit: fill;
+}
+
+.book-leaf__image--wide-left {
+  left: 0;
+}
+
+.book-leaf__image--wide-right {
+  left: -100%;
+}
+
+.book-leaf__blank {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(154, 118, 74, 0.035), transparent 35%),
+    linear-gradient(90deg, rgba(73, 46, 24, 0.055), transparent 9%),
+    #fffdf7;
+}
+
+.book-leaf__error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  min-width: 100%;
+  min-height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  color: #8a745d;
+  background: #f5eddf;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.book-spread__gutter {
+  position: absolute;
+  z-index: 5;
+  inset-block: 0;
+  inset-inline-start: 50%;
+  width: clamp(0.45rem, 1.25vw, 1rem);
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(48, 31, 18, 0.23) 48%, rgba(255, 255, 255, 0.28) 52%, transparent);
+  mix-blend-mode: multiply;
+  opacity: 0.5;
+}
+
+@keyframes book-spread-arrive {
+  from {
+    opacity: 0.7;
+    transform: scale(0.995);
+  }
+}
+
+/* Immersive landscape reader: chrome floats over the book and yields during narration. */
+.reader-screen {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(255, 226, 183, 0.1), transparent 38%),
+    linear-gradient(145deg, #242036, #312b48 55%, #28233c);
+}
+
+.reader-canvas {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding:
+    max(0.35rem, env(safe-area-inset-top))
+    max(3.75rem, calc(env(safe-area-inset-right) + 3.25rem))
+    max(0.35rem, env(safe-area-inset-bottom))
+    max(3.75rem, calc(env(safe-area-inset-left) + 3.25rem));
+}
+
+.reader-book-stage {
+  position: absolute;
+  inset: clamp(0.35rem, 1.4vh, 0.85rem) clamp(3.5rem, 6vw, 5.5rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+}
+
+@supports (width: 1cqw) {
+  .reader-book-stage > .page-turn-book {
+    width: min(100cqw, calc(100cqh * 1.94));
+  }
+}
+
+.reader-topbar,
+.reader-controls,
+.reader-edge {
+  transition:
+    opacity 180ms ease,
+    transform 220ms ease,
+    visibility 0s linear;
+}
+
+.reader-chrome--hidden {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.reader-topbar {
+  position: absolute;
+  z-index: 40;
+  inset-block-start: max(0.5rem, env(safe-area-inset-top));
+  inset-inline: max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: 44rem;
+  margin-inline: auto;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 999px;
+  background: rgba(28, 24, 42, 0.68);
+  box-shadow: 0 0.8rem 2rem -1.25rem rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(16px);
+}
+
+.reader-topbar.reader-chrome--hidden {
+  transform: translateY(-1rem);
+}
+
+.reader-topbar > button,
+.reader-topbar > :last-child {
+  width: 2.625rem !important;
+  min-width: 2.625rem !important;
+  height: 2.625rem !important;
+  min-height: 2.625rem !important;
+}
+
+.reader-counter {
+  display: inline-flex;
+  min-width: 4.5rem;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.reader-edge {
+  position: absolute;
+  z-index: 35;
+  top: 50%;
+  display: grid;
+  width: 3.25rem;
+  height: 4.5rem;
+  min-width: 3.25rem;
+  min-height: 4.5rem;
+  transform: translateY(-50%);
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: white;
+  background: rgba(28, 24, 42, 0.62);
+  box-shadow: 0 1rem 2rem -1rem rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(12px);
+}
+
+.reader-edge--previous {
+  inset-inline-start: max(0.45rem, env(safe-area-inset-right));
+  border-radius: 1.25rem 0.5rem 0.5rem 1.25rem;
+}
+
+.reader-edge--next {
+  inset-inline-end: max(0.45rem, env(safe-area-inset-left));
+  border-radius: 0.5rem 1.25rem 1.25rem 0.5rem;
+}
+
+.reader-edge:disabled {
+  opacity: 0.2;
+}
+
+.reader-controls {
+  position: absolute;
+  z-index: 42;
+  inset-inline: max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-left));
+  inset-block-end: max(0.5rem, env(safe-area-inset-bottom));
+  width: min(46rem, calc(100% - 1.5rem));
+  margin-inline: auto;
+  padding: 0.55rem 0.7rem 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 1.5rem;
+  color: white;
+  background: rgba(26, 22, 40, 0.77);
+  box-shadow: 0 1rem 2.5rem -1.25rem rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(18px);
+}
+
+.reader-controls.reader-chrome--hidden {
+  transform: translateY(1rem);
+}
+
+.reader-audio-error {
+  margin: -0.1rem 0 0.35rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.75rem;
+  color: #ffe5db;
+  background: rgba(174, 70, 48, 0.45);
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.reader-timeline {
+  display: grid;
+  grid-template-columns: 2.8rem minmax(8rem, 1fr) 2.8rem;
+  align-items: center;
+  gap: 0.45rem;
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.reader-timeline .seek {
+  height: 2.25rem;
+  padding-block: 0.95rem;
+}
+
+.reader-timeline .seek::-webkit-slider-thumb {
+  width: 1rem;
+  height: 1rem;
+  border-width: 2px;
+}
+
+.reader-controls__main {
+  display: grid;
+  grid-template-columns: 4.25rem 4.25rem auto 4.25rem minmax(5.5rem, 1fr);
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 3.5rem;
+}
+
+.reader-play {
+  display: grid;
+  width: 3.65rem;
+  height: 3.65rem;
+  min-width: 3.65rem;
+  min-height: 3.65rem;
+  place-items: center;
+  border-radius: 999px;
+  color: white;
+  background: linear-gradient(180deg, var(--color-accent), var(--color-accent-2));
+  box-shadow: 0 0.6rem 1.4rem -0.45rem rgba(239, 154, 69, 0.72);
+}
+
+.reader-tool {
+  display: flex;
+  min-width: 4.25rem;
+  min-height: 3rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.05rem;
+  border-radius: 0.9rem;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.reader-tool.is-active,
+.reader-tool:hover {
+  color: white;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.reader-gesture-hint {
+  justify-self: end;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 0.7rem;
+}
+
+.reader-popover {
+  position: absolute;
+  z-index: 5;
+  inset-block-end: calc(100% + 0.5rem);
+  display: grid;
+  min-width: 8.75rem;
+  gap: 0.2rem;
+  padding: 0.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 1rem;
+  background: rgba(31, 27, 47, 0.96);
+  box-shadow: 0 1rem 2rem -1rem rgba(0, 0, 0, 0.85);
+}
+
+.reader-popover--sleep {
+  inset-inline-start: 0.6rem;
+}
+
+.reader-popover--speed {
+  inset-inline-start: 9.45rem;
+}
+
+.reader-popover__item {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-inline: 0.75rem;
+  border-radius: 0.75rem;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.reader-popover__item.is-selected {
+  color: white;
+  background: rgba(239, 154, 69, 0.22);
+}
+
+.reader-spread-rail {
+  display: flex;
+  max-width: 100%;
+  gap: 0.25rem;
+  overflow-x: auto;
+  padding-top: 0.25rem;
+}
+
+.reader-spread-dot {
+  display: grid;
+  width: 1.65rem;
+  height: 1.65rem;
+  min-width: 1.65rem;
+  min-height: 1.65rem;
+  place-items: center;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+.reader-spread-dot.is-current {
+  color: white;
+  background: var(--color-accent-2);
+}
+
+@media (max-height: 27rem) {
+  .reader-controls {
+    width: min(41rem, calc(100% - 1rem));
+    padding-block: 0.3rem;
+  }
+
+  .reader-controls__main {
+    min-height: 2.7rem;
+  }
+
+  .reader-play {
+    width: 3rem;
+    height: 3rem;
+    min-width: 3rem;
+    min-height: 3rem;
+  }
+
+  .reader-tool {
+    min-height: 2.5rem;
+  }
+
+  .reader-spread-rail,
+  .reader-gesture-hint,
+  .reader-topbar p {
+    display: none;
+  }
+
+  .reader-timeline .seek {
+    height: 1.8rem;
+    padding-block: 0.75rem;
+  }
+
+  .reader-topbar {
+    width: min(35rem, calc(100% - 8rem));
+    padding-block: 0.25rem;
+  }
 }
 
 .drag-handle {

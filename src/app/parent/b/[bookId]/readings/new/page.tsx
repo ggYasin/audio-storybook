@@ -21,6 +21,7 @@ import { StepRail } from "@/components/StepRail";
 import { Recorder } from "@/components/Recorder";
 import { TrimEditor } from "@/components/TrimEditor";
 import { TimestampEditor } from "@/components/TimestampEditor";
+import { BookSpreadView } from "@/components/BookSpreadView";
 import { ReaderFormSheet } from "@/components/ReaderFormSheet";
 import { useBook, useReaders, useCreateReader, useCreateReading } from "@/lib/hooks";
 import {
@@ -29,11 +30,12 @@ import {
   enhancedTrimToWav,
   type AudioEnhancementOptions,
 } from "@/lib/audio";
-import { shiftSyncPoints } from "@/lib/sync";
+import { shiftSpreadCues } from "@/lib/sync";
 import { uploadAudioInChunks } from "@/lib/media-upload";
+import { compileChildSpreads, legacyPageIndexForSpread } from "@/lib/childBook";
 import { toFa } from "@/lib/persian";
 import { t } from "@/lib/strings";
-import type { ReaderDTO, SyncPointDTO } from "@/lib/types";
+import type { ReaderDTO, SpreadCueDTO } from "@/lib/types";
 
 type Mode = "record" | "import";
 type AdvancedTool = "trim" | "timestamps";
@@ -62,7 +64,7 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
   const [rawUrl, setRawUrl] = useState("");
   const [trim, setTrim] = useState({ start: 0, end: 0 });
   const [trimmedUrl, setTrimmedUrl] = useState("");
-  const [finalSync, setFinalSync] = useState<SyncPointDTO[]>([]);
+  const [finalCues, setFinalCues] = useState<SpreadCueDTO[]>([]);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [advancedTool, setAdvancedTool] = useState<AdvancedTool>("trim");
   const [readerSheet, setReaderSheet] = useState(false);
@@ -86,7 +88,7 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
     };
   }, []);
 
-  const pages = book?.pages ?? [];
+  const spreads = useMemo(() => (book ? compileChildSpreads(book) : []), [book]);
   const currentAnalysis = useMemo(() => {
     if (!buffer) return null;
     const startFrame = Math.max(0, Math.floor(trim.start * buffer.sampleRate));
@@ -104,7 +106,7 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
     setTrimmedUrl(nextUrl);
   };
 
-  const loadRaw = async (blob: Blob, sync: SyncPointDTO[]) => {
+  const loadRaw = async (blob: Blob, cues: SpreadCueDTO[]) => {
     setError(null);
     try {
       const buf = await decodeAudio(await blob.arrayBuffer());
@@ -115,19 +117,27 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
       rawUrlRef.current = nextRawUrl;
       setRawUrl(nextRawUrl);
 
-      const preparedSync =
-        sync.length === 1 && sync[0]?.pageIndex === 0 && pages.length > 1
-          ? pages.map((_, pageIndex) => ({
-              pageIndex,
-              timeSec: Number(((buf.duration * pageIndex) / pages.length).toFixed(2)),
+      const preparedCues =
+        cues.length === 1 && cues[0]?.spreadIndex === 0 && spreads.length > 1
+          ? spreads.map((spread, spreadIndex) => ({
+              spreadId: spread.id,
+              spreadIndex,
+              timeSec: Number(((buf.duration * spreadIndex) / spreads.length).toFixed(2)),
             }))
-          : sync;
+          : cues;
       setTrim({ start: 0, end: buf.duration });
       const enhanced = enhancedTrimToWav(buf, 0, buf.duration, DEFAULT_ENHANCEMENT);
       replaceTrimmedUrl(enhanced.blob);
       setEnhancement(DEFAULT_ENHANCEMENT);
       setPreviewGainDb(enhanced.appliedGainDb);
-      setFinalSync(shiftSyncPoints(preparedSync, 0, buf.duration, pages.length));
+      setFinalCues(
+        shiftSpreadCues(
+          preparedCues,
+          0,
+          buf.duration,
+          spreads.map((spread) => spread.id),
+        ),
+      );
       syncTimelineStartRef.current = 0;
       setAdvancedOpen(false);
       setAdvancedTool("trim");
@@ -138,23 +148,23 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
   };
 
   const onImport = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || !spreads[0]) return;
     setMode("import");
-    await loadRaw(file, [{ pageIndex: 0, timeSec: 0 }]);
+    await loadRaw(file, [{ spreadId: spreads[0].id, spreadIndex: 0, timeSec: 0 }]);
   };
 
   const applyTrim = () => {
     if (!buffer) return;
     const enhanced = enhancedTrimToWav(buffer, trim.start, trim.end, enhancement);
-    const shifted = shiftSyncPoints(
-      finalSync,
+    const shifted = shiftSpreadCues(
+      finalCues,
       trim.start - syncTimelineStartRef.current,
       trim.end - trim.start,
-      pages.length,
+      spreads.map((spread) => spread.id),
     );
     replaceTrimmedUrl(enhanced.blob);
     setPreviewGainDb(enhanced.appliedGainDb);
-    setFinalSync(shifted);
+    setFinalCues(shifted);
     syncTimelineStartRef.current = trim.start;
     setAdvancedTool("timestamps");
   };
@@ -176,7 +186,7 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
   };
 
   const finish = async () => {
-    if (!reader || !buffer) return;
+    if (!reader || !buffer || !book) return;
     setStep(3);
     setBusy(true);
     setSaved(false);
@@ -192,12 +202,16 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
         trim.end,
         enhancement,
       );
-      const syncForSave = shiftSyncPoints(
-        finalSync,
+      const cuesForSave = shiftSpreadCues(
+        finalCues,
         trim.start - syncTimelineStartRef.current,
         trim.end - trim.start,
-        pages.length,
+        spreads.map((spread) => spread.id),
       );
+      const syncPoints = cuesForSave.map((cue) => ({
+        pageIndex: legacyPageIndexForSpread(cue.spreadIndex, book.pageMode, spreads),
+        timeSec: cue.timeSec,
+      }));
       setUploadProgress(0);
       const audioPath = await uploadAudioInChunks(blobForSave, (progress) => {
         setUploadProgress(progress.percent);
@@ -206,7 +220,8 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
         bookId,
         readerId: reader.id,
         durationSec: trim.end - trim.start,
-        syncPoints: syncForSave,
+        syncPoints,
+        cues: cuesForSave.map(({ spreadId, timeSec }) => ({ spreadId, timeSec })),
         audioPath,
       });
       setSaved(true);
@@ -319,7 +334,7 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
                   >
                     انتخاب روش دیگر
                   </button>
-                  <Recorder pages={pages} onComplete={(blob, sync) => loadRaw(blob, sync)} />
+                  <Recorder spreads={spreads} onComplete={(blob, cues) => loadRaw(blob, cues)} />
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -359,14 +374,11 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
         {step === 2 && buffer && trimmedUrl && (
           <div className="flex flex-col gap-5 py-2">
             <section className="grid gap-5 rounded-[24px] bg-surface p-4 shadow-soft sm:p-5 md:grid-cols-[260px_minmax(0,1fr)] md:items-center">
-              <div className="mx-auto w-full max-w-[260px]">
-                <div className="relative aspect-[3/4] overflow-hidden rounded-[18px] bg-fill-2 shadow-card">
-                  {pages[0] && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={pages[0].imageUrl} alt={t.pageLabel(toFa(1))} className="h-full w-full object-cover" />
-                  )}
+              <div className="mx-auto w-full max-w-[360px]">
+                <div className="relative overflow-hidden rounded-[18px] bg-fill-2 shadow-card">
+                  <BookSpreadView spread={spreads[0] ?? null} announce={false} />
                   <span className="absolute bottom-2 right-2 rounded-pill bg-black/55 px-2.5 py-1 text-[11px] font-bold text-white">
-                    <Num>{pages.length}</Num> {t.page}
+                    <Num>{spreads.length}</Num> ورق
                   </span>
                 </div>
               </div>
@@ -385,7 +397,7 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
                 </audio>
                 <div className="mt-4 flex flex-wrap gap-2 text-[12px] text-muted">
                   <span className="rounded-pill bg-fill-2 px-3 py-1.5">
-                    <Num>{finalSync.length}</Num> زمان صفحه
+                    <Num>{finalCues.length}</Num> زمان ورق
                   </span>
                   <span className="fa-num rounded-pill bg-fill-2 px-3 py-1.5">
                     {toFa((trim.end - trim.start).toFixed(1))} ثانیه
@@ -577,11 +589,11 @@ export default function AddReadingPage({ params }: { params: Promise<{ bookId: s
                     </div>
                   ) : (
                     <TimestampEditor
-                      pages={pages}
+                      spreads={spreads}
                       audioUrl={trimmedUrl}
                       duration={trim.end - trim.start}
-                      value={finalSync}
-                      onChange={setFinalSync}
+                      value={finalCues}
+                      onChange={setFinalCues}
                     />
                   )}
                 </div>

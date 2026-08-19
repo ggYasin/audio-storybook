@@ -17,9 +17,11 @@ export async function GET() {
         books: {
           where: notDeleted,
           select: {
+            publicationStatus: true,
             _count: {
               select: {
-                pages: true,
+                pages: { where: { kind: "IMAGE" } },
+                spreads: true,
                 readings: { where: notDeleted },
               },
             },
@@ -32,7 +34,7 @@ export async function GET() {
         serializeGroup(
           g,
           g.books.length,
-          g.books.filter((book) => book._count.pages > 0 && book._count.readings > 0).length,
+          g.books.filter((book) => book.publicationStatus === "PUBLISHED").length,
         ),
       ),
     );

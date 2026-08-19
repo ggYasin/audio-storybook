@@ -1,9 +1,16 @@
 import { NextRequest } from "next/server";
-import { prisma, notDeleted } from "@/lib/db";
-import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
+import { prisma, notDeleted, serializableTransaction } from "@/lib/db";
+import { ApiError, ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { readingCreateSchema } from "@/lib/validation";
 import { saveMedia } from "@/lib/media";
 import { serializeReadingDetail } from "@/lib/reading-serialize";
+import { readingDetailInclude } from "@/lib/book-query";
+import {
+  deriveSpreadCuesFromLegacy,
+  isReadyCueTimeline,
+  legacySyncPointsFromCues,
+  replaceSpreadCues,
+} from "@/lib/cues";
 
 // POST /api/readings — create a reading (supports JSON with audioPath or FormData with audio file)
 export async function POST(req: NextRequest) {
@@ -16,6 +23,7 @@ export async function POST(req: NextRequest) {
     let readerId: string;
     let durationSec: number;
     let syncPointsRaw: unknown;
+    let cuesRaw: unknown;
     let audioPath: string | null = null;
     let audioFile: File | null = null;
 
@@ -25,6 +33,7 @@ export async function POST(req: NextRequest) {
       readerId = body.readerId;
       durationSec = body.durationSec;
       syncPointsRaw = body.syncPoints;
+      cuesRaw = body.cues;
       audioPath = body.audioPath || null;
     } else {
       const form = await req.formData();
@@ -33,6 +42,8 @@ export async function POST(req: NextRequest) {
       durationSec = Number(form.get("durationSec"));
       const syncRaw = form.get("syncPoints");
       syncPointsRaw = typeof syncRaw === "string" && syncRaw ? JSON.parse(syncRaw) : syncRaw;
+      const cuesValue = form.get("cues");
+      cuesRaw = typeof cuesValue === "string" && cuesValue ? JSON.parse(cuesValue) : cuesValue;
       audioPath = (form.get("audioPath") as string) || null;
       const file = form.get("audio");
       if (file instanceof File) audioFile = file;
@@ -43,10 +54,19 @@ export async function POST(req: NextRequest) {
       readerId,
       durationSec,
       syncPoints: Array.isArray(syncPointsRaw) ? syncPointsRaw : [],
+      cues: Array.isArray(cuesRaw) ? cuesRaw : undefined,
       audioPath: audioPath || undefined,
     });
 
-    const book = await prisma.book.findFirst({ where: { id: parsed.bookId, ...notDeleted } });
+    const book = await prisma.book.findFirst({
+      where: { id: parsed.bookId, ...notDeleted },
+      include: {
+        spreads: {
+          orderBy: { index: "asc" },
+          include: { pages: { orderBy: { index: "asc" } } },
+        },
+      },
+    });
     if (!book) return jsonError(NOT_FOUND, 404);
     const reader = await prisma.readerProfile.findFirst({
       where: { id: parsed.readerId, ...notDeleted },
@@ -59,24 +79,45 @@ export async function POST(req: NextRequest) {
       finalAudioPath = await saveMedia("audio", audioFile);
     }
 
-    const reading = await prisma.reading.create({
-      data: {
-        bookId: parsed.bookId,
-        readerId: parsed.readerId,
-        audioPath: finalAudioPath,
-        durationSec: parsed.durationSec,
-        syncPoints: {
-          create: parsed.syncPoints.map((sp) => ({
-            pageIndex: sp.pageIndex,
-            timeSec: sp.timeSec,
-          })),
+    const cues = parsed.cues ?? deriveSpreadCuesFromLegacy(book.spreads, parsed.syncPoints);
+    const legacySyncPoints = parsed.cues
+      ? legacySyncPointsFromCues(book.spreads, cues)
+      : parsed.syncPoints;
+    const ready = isReadyCueTimeline(book.spreads, cues, parsed.durationSec);
+
+    const reading = await serializableTransaction(async (tx) => {
+      const currentBook = await tx.book.findUniqueOrThrow({
+        where: { id: parsed.bookId },
+        select: { layoutRevision: true },
+      });
+      if (currentBook.layoutRevision !== book.layoutRevision) {
+        throw new ApiError("چیدمان کتاب تغییر کرده است؛ زمان‌بندی را دوباره بررسی کنید.", 409);
+      }
+      const created = await tx.reading.create({
+        data: {
+          bookId: parsed.bookId,
+          readerId: parsed.readerId,
+          audioPath: finalAudioPath,
+          durationSec: parsed.durationSec,
+          timedLayoutRevision: book.layoutRevision,
+          timingStatus: ready ? "READY" : "DRAFT",
+          syncPoints: {
+            create: legacySyncPoints.map((sp) => ({
+              pageIndex: sp.pageIndex,
+              timeSec: sp.timeSec,
+            })),
+          },
         },
-      },
-      include: {
-        reader: true,
-        syncPoints: { orderBy: { pageIndex: "asc" } },
-        book: { include: { _count: { select: { pages: true } } } },
-      },
+      });
+      await replaceSpreadCues(tx, created.id, book.spreads, cues);
+      await tx.book.update({
+        where: { id: parsed.bookId },
+        data: { contentRevision: { increment: 1 } },
+      });
+      return tx.reading.findUniqueOrThrow({
+        where: { id: created.id },
+        include: readingDetailInclude,
+      });
     });
 
     return ok(serializeReadingDetail(reading), { status: 201 });

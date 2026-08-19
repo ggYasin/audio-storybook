@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attitudeFrom } from "../../src/lib/useOrientation";
+import { attitudeFrom, shouldExitChildFullscreen } from "../../src/lib/useOrientation";
 
 const tilt = (gamma: number, beta: number) => ({ gamma, beta });
 
@@ -30,4 +30,11 @@ test("holds landscape through a partial tilt instead of flickering", () => {
 
 test("treats missing sensor values as undecided", () => {
   assert.equal(attitudeFrom({ gamma: null, beta: null }, "portrait"), null);
+});
+
+test("only exits fullscreen entered by the child landscape gate", () => {
+  const root = {};
+  assert.equal(shouldExitChildFullscreen(true, root, root), true);
+  assert.equal(shouldExitChildFullscreen(false, root, root), false);
+  assert.equal(shouldExitChildFullscreen(true, {}, root), false);
 });

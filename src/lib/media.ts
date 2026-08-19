@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import sharp from "sharp";
 
 /**
  * Filesystem media storage. All uploaded media (covers, pages, audio, avatars) lives under
@@ -8,7 +9,7 @@ import { randomBytes } from "node:crypto";
  * We store a relative path ("covers/ab12.jpg") on records and resolve it against the root here.
  */
 
-export type MediaKind = "covers" | "pages" | "audio" | "avatars";
+export type MediaKind = "covers" | "pages" | "page-originals" | "page-thumbnails" | "audio" | "avatars";
 
 const persistentDir =
   process.env.PERSISTENT_STORAGE_PATH ||
@@ -70,9 +71,144 @@ async function ensureDir(dir: string) {
 // Upload caps to prevent memory/disk exhaustion.
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024; // 12 MB per image
 const MAX_AUDIO_BYTES = 80 * 1024 * 1024; // 80 MB per recording/import
+export const MAX_PAGE_IMAGE_BYTES = 24 * 1024 * 1024;
+export const MAX_PAGE_IMPORT_BYTES = 80 * 1024 * 1024;
+const MAX_PAGE_INPUT_PIXELS = 40_000_000;
 
 /** Thrown for a rejected upload; carries a Persian message surfaced to the user. */
 export class MediaError extends Error {}
+
+export type StoredPageImage = {
+  imagePath: string;
+  thumbnailPath: string | null;
+  width: number;
+  height: number;
+  mimeType: "image/jpeg";
+  byteSize: number;
+  checksum: string;
+};
+
+async function writeMediaBuffer(kind: MediaKind, buffer: Buffer, extension: string) {
+  const filename = `${Date.now().toString(36)}-${randomBytes(6).toString("hex")}.${extension}`;
+  const relPath = path.posix.join(kind, filename);
+  await ensureDir(path.join(MEDIA_ROOT, kind));
+  await fs.writeFile(path.join(MEDIA_ROOT, relPath), buffer, { flag: "wx" });
+  return relPath;
+}
+
+async function decodePageImage(file: File) {
+  if (file.size <= 0 || file.size > MAX_PAGE_IMAGE_BYTES) {
+    throw new MediaError("حجم هر تصویر باید کمتر از ۲۴ مگابایت باشد.");
+  }
+
+  const input = Buffer.from(await file.arrayBuffer());
+  try {
+    const probe = sharp(input, {
+      animated: false,
+      failOn: "error",
+      limitInputPixels: MAX_PAGE_INPUT_PIXELS,
+      sequentialRead: true,
+    });
+    const metadata = await probe.metadata();
+    const width = metadata.width ?? 0;
+    const height = metadata.height ?? 0;
+    if (!width || !height || width * height > MAX_PAGE_INPUT_PIXELS) {
+      throw new MediaError("ابعاد تصویر بیش از حد بزرگ یا نامعتبر است.");
+    }
+    if (!metadata.format || !["jpeg", "png", "webp"].includes(metadata.format)) {
+      throw new MediaError("فقط تصویر JPEG، PNG یا WebP پذیرفته می‌شود.");
+    }
+    if ((metadata.pages ?? 1) !== 1) {
+      throw new MediaError("تصویر متحرک یا چندصفحه‌ای پذیرفته نمی‌شود.");
+    }
+    return input;
+  } catch (error) {
+    if (error instanceof MediaError) throw error;
+    throw new MediaError("فایل انتخاب‌شده تصویر سالم و قابل خواندن نیست.");
+  }
+}
+
+/**
+ * Decode and canonicalize an edited page. Claimed MIME and dimensions are never trusted: Sharp
+ * validates the actual bytes, strips metadata, bounds pixels, and emits a predictable JPEG plus
+ * a small private thumbnail for the parent composer.
+ */
+export async function saveProcessedPageImage(file: File): Promise<StoredPageImage> {
+  const input = await decodePageImage(file);
+  try {
+    const pipeline = sharp(input, {
+      animated: false,
+      failOn: "error",
+      limitInputPixels: MAX_PAGE_INPUT_PIXELS,
+      sequentialRead: true,
+    })
+      .rotate()
+      .flatten({ background: "#ffffff" })
+      .resize({
+        width: 2560,
+        height: 2560,
+        fit: "inside",
+        withoutEnlargement: true,
+      });
+    const imageBuffer = await pipeline
+      .clone()
+      .jpeg({ quality: 92, chromaSubsampling: "4:4:4", mozjpeg: true })
+      .toBuffer();
+    const thumbnailBuffer = await pipeline
+      .clone()
+      .resize({ width: 480, height: 320, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 78, chromaSubsampling: "4:2:0", mozjpeg: true })
+      .toBuffer();
+    const metadata = await sharp(imageBuffer).metadata();
+    if (!metadata.width || !metadata.height) {
+      throw new MediaError("ساخت تصویر صفحه کامل نشد.");
+    }
+
+    let imagePath: string | null = null;
+    let thumbnailPath: string | null = null;
+    try {
+      imagePath = await writeMediaBuffer("pages", imageBuffer, "jpg");
+      thumbnailPath = await writeMediaBuffer("page-thumbnails", thumbnailBuffer, "jpg");
+    } catch (error) {
+      await Promise.all([deleteMedia(imagePath), deleteMedia(thumbnailPath)]);
+      throw error;
+    }
+    return {
+      imagePath,
+      thumbnailPath,
+      width: metadata.width,
+      height: metadata.height,
+      mimeType: "image/jpeg",
+      byteSize: imageBuffer.byteLength,
+      checksum: createHash("sha256").update(imageBuffer).digest("hex"),
+    };
+  } catch (error) {
+    if (error instanceof MediaError) throw error;
+    throw new MediaError("پردازش امن تصویر صفحه انجام نشد.");
+  }
+}
+
+/** Store a bounded, metadata-free editable source for future non-destructive re-editing. */
+export async function saveOriginalPageImage(file: File): Promise<string> {
+  const input = await decodePageImage(file);
+  try {
+    const output = await sharp(input, {
+      animated: false,
+      failOn: "error",
+      limitInputPixels: MAX_PAGE_INPUT_PIXELS,
+      sequentialRead: true,
+    })
+      .rotate()
+      .flatten({ background: "#ffffff" })
+      .resize({ width: 4096, height: 4096, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 94, chromaSubsampling: "4:4:4", mozjpeg: true })
+      .toBuffer();
+    return await writeMediaBuffer("page-originals", output, "jpg");
+  } catch (error) {
+    if (error instanceof MediaError) throw error;
+    throw new MediaError("ذخیرهٔ نسخهٔ اصلی تصویر انجام نشد.");
+  }
+}
 
 /** Persist an uploaded file and return its relative path (e.g. "covers/ab12cd.jpg"). */
 export async function saveMedia(kind: MediaKind, file: File): Promise<string> {
@@ -88,12 +224,7 @@ export async function saveMedia(kind: MediaKind, file: File): Promise<string> {
 
   const buffer = Buffer.from(await file.arrayBuffer());
   const ext = extFor(file.type, file.name);
-  const filename = `${Date.now().toString(36)}-${randomBytes(6).toString("hex")}.${ext}`;
-  const relPath = path.posix.join(kind, filename);
-  const absDir = path.join(MEDIA_ROOT, kind);
-  await ensureDir(absDir);
-  await fs.writeFile(path.join(MEDIA_ROOT, relPath), buffer);
-  return relPath;
+  return writeMediaBuffer(kind, buffer, ext);
 }
 
 /** Resolve a stored relative path to an absolute path, guarding against traversal. */
@@ -184,4 +315,3 @@ export async function assembleMediaChunks(
   await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   return relPath;
 }
-

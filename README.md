@@ -1,10 +1,10 @@
 # قصه‌ها — Storybook Audio App
 
-A Persian-first, fully-RTL, mobile-focused **web app**. One owner (a parent) records themselves
-reading books; children play those recordings back in a simple, kid-friendly interface with the
-book's page images turning in sync with the audio.
+A Persian-first, fully-RTL, installable **web app**. A parent scans a physical book, records a
+family narrator, reviews the page timing, and publishes it to a landscape-only child library. The
+child sees a fixed open-book canvas with real RTL page folds synchronized to the audio.
 
-Single-user · server-backed (server is the source of truth) · no offline/sync. See
+Single-owner · server-backed · revisioned offline story packages. See
 [`docs/requirements.md`](./docs/requirements.md) for product behavior and
 [`docs/design.md`](./docs/design.md) for the visual design + Persian glossary.
 
@@ -12,7 +12,7 @@ Single-user · server-backed (server is the source of truth) · no offline/sync.
 
 | Concern | Choice |
 |---|---|
-| Framework | **Next.js 15** (App Router) + React 19 + TypeScript |
+| Framework | **Next.js 16** (App Router) + React 19 + TypeScript |
 | Database | **PostgreSQL 18** via **Prisma 7** and the `pg` driver |
 | Media | Stored on the **server filesystem**, streamed through an **authenticated** route |
 | Auth | Single username/password → signed **httpOnly cookie** (`jose`, HS256) |
@@ -20,6 +20,9 @@ Single-user · server-backed (server is the source of truth) · no offline/sync.
 | Fonts | **Vazirmatn** + **Baloo Bhaijaan 2**, shipped locally (no CDN — reachable from Iran) |
 | Server state | **TanStack Query** · Validation: **Zod** · Icons: **lucide-react** |
 | Audio | `MediaRecorder` (record), Web Audio API (waveform + WAV trim), `<audio>` (playback) |
+| Scanning | OpenCV.js perspective detection/rectification + worker enhancement; Sharp validation and renditions |
+| Page turns | StPageFlip, adapted for Persian RTL progression and patched for idle lifecycle safety |
+| Offline | Serwist service worker + atomic, revisioned IndexedDB/Cache Storage packages |
 
 Everything is self-hostable — important for the target audience (Iran): fonts are bundled, media
 remains local, PostgreSQL is under your control, and there is no third-party API call.
@@ -44,7 +47,8 @@ pnpm db:seed            # optional: browsable demo (4 groups, a book, a reading)
 pnpm dev                # http://localhost:3000
 ```
 
-Sign in with the credentials from `.env` (defaults: `parent` / `changeme` — change these).
+Sign in with the credentials from `.env` (development defaults: `parent` / `changeme` — change
+these outside local development).
 
 ## Configuration (`.env`)
 
@@ -121,14 +125,27 @@ runs `prisma migrate deploy`, optionally seeds when `SEED_DATABASE=true`, then s
 - **RTL everywhere.** `dir="rtl"` at the root; the seek/scrub bars are the deliberate LTR
   exception (elapsed left, total right). All user-facing digits render as Persian numerals at the
   presentation layer only (`src/lib/persian.ts`) — stored data stays ASCII.
+- **A spread is the stable reading unit.** A single-page book pairs right/left page slots (including
+  explicit alignment blanks); a double-spread book places one wide scan in a full spread. Audio
+  cues and playback progress reference stable spread IDs rather than fragile array positions.
+- **Non-destructive page capture.** The scan studio retains a sanitized original, a processed
+  rendition, a thumbnail, and the edit recipe. A saved page can be cropped or enhanced again
+  without changing its identity, order, or narration timing.
+- **Publish, then play.** Structural page edits invalidate affected narration timing. A book enters
+  the child library only after every spread has a reviewed cue for the current layout revision.
+- **Landscape child contract.** Child routes request `landscape-primary`; unsupported browsers get
+  a blocking rotate/fullscreen gate. Parent authoring remains free to rotate for camera work.
+- **Atomic offline packages.** Only published, current-layout stories are staged. Book JSON,
+  narration metadata, audio, and required images are promoted together and invalidated by the
+  content revision.
 - **Strings** live in one glossary (`src/lib/strings.ts`), mirroring `design.md §7`, so a future
   locale is a single-file swap.
 - **Soft delete.** Every entity carries `deletedAt`; deletes are recoverable and hidden from all
   queries. Deleting a reader that still has readings is blocked.
 - **Media is never public** — served only via `/api/media/*` behind the auth middleware, with
   HTTP Range support so audio can seek.
-- **Sync points.** Set live while recording (tap «صفحهٔ بعد») or edited afterward («زمان
-  صفحه‌ها»). Trimming the start auto-shifts every sync point (`src/lib/sync.ts`).
+- **Spread cues.** Set live while recording or edited afterward («زمان ورق‌ها»). Trimming shifts
+  the stable cue timeline, while legacy page-index sync points are dual-written for compatibility.
 - **Parent mode** is guarded by an arithmetic challenge — a casual guard to keep a child out of
   edit mode, **not** the security boundary (the app sign-in is).
 
@@ -137,5 +154,6 @@ runs `prisma migrate deploy`, optionally seeds when `SEED_DATABASE=true`, then s
 Child: `/` (A1 groups) · `/g/[id]` (A2 bookshelf) · `/b/[id]` (A3 reader picker) ·
 `/b/[id]/r/[id]` (A4 player + پایان).
 Parent: `/parent` (B1 dashboard) · `/parent/g/[id]` (B2 books) · `/parent/b/[id]` (B3 edit) ·
-`/parent/b/[id]/readings` (B4) · `/parent/b/[id]/readings/new` (B5 5-step flow) ·
+`/parent/b/[id]/capture` (batch scan/re-edit) · `/parent/b/[id]/preview` (canonical child preview) ·
+`/parent/b/[id]/readings` (B4) · `/parent/b/[id]/readings/new` (B5 3-stage flow) ·
 `/parent/readers` (B6) · `/parent/settings` (B8). Plus `/login`.

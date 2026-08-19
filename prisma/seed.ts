@@ -190,21 +190,59 @@ async function main() {
           coverPath: coverKadoo,
           groupId: groups[1].id,
           sortOrder: 0,
-          pages: {
-            create: kadooPagePaths.map((imagePath, index) => ({ imagePath, index })),
-          },
+          publicationStatus: "PUBLISHED",
         },
       });
+      const kadooSpreads = [];
+      for (let index = 0; index < kadooPagePaths.length; index += 2) {
+        kadooSpreads.push(
+          await tx.bookSpread.create({
+            data: {
+              bookId: kadooBook.id,
+              index: index / 2,
+              pages: {
+                create: [
+                  {
+                    bookId: kadooBook.id,
+                    imagePath: kadooPagePaths[index],
+                    index,
+                    kind: "IMAGE",
+                    side: "RIGHT",
+                  },
+                  {
+                    bookId: kadooBook.id,
+                    imagePath: kadooPagePaths[index + 1],
+                    index: index + 1,
+                    kind: "IMAGE",
+                    side: "LEFT",
+                  },
+                ],
+              },
+            },
+            include: { pages: true },
+          }),
+        );
+      }
       await tx.reading.create({
         data: {
           bookId: kadooBook.id,
           readerId: mom.id,
           audioPath: kadooAudio,
           durationSec: 24,
+          timingStatus: "READY",
+          timedLayoutRevision: 1,
           syncPoints: {
             create: kadooPages.map((_page, pageIndex) => ({
               pageIndex,
               timeSec: pageIndex * 4,
+            })),
+          },
+          spreadCues: {
+            create: kadooSpreads.map((spread) => ({
+              spreadId: spread.id,
+              timeSec: spread.index * 8,
+              spreadIndexSnapshot: spread.index,
+              spreadSignature: spread.pages.map((page) => page.id).sort().join(":"),
             })),
           },
         },
@@ -217,21 +255,61 @@ async function main() {
           coverPath: coverBunny,
           groupId: groups[0].id,
           sortOrder: 0,
-          pages: {
-            create: bunnyPagePaths.map((imagePath, index) => ({ imagePath, index })),
-          },
+          publicationStatus: "PUBLISHED",
         },
       });
+      const bunnySpreads = [];
+      for (let index = 0; index < bunnyPagePaths.length; index += 2) {
+        const hasLeftImage = Boolean(bunnyPagePaths[index + 1]);
+        bunnySpreads.push(
+          await tx.bookSpread.create({
+            data: {
+              bookId: bunnyBook.id,
+              index: index / 2,
+              pages: {
+                create: [
+                  {
+                    bookId: bunnyBook.id,
+                    imagePath: bunnyPagePaths[index],
+                    index,
+                    kind: "IMAGE",
+                    side: "RIGHT",
+                  },
+                  {
+                    bookId: bunnyBook.id,
+                    imagePath: hasLeftImage ? bunnyPagePaths[index + 1] : null,
+                    index: index + 1,
+                    kind: hasLeftImage ? "IMAGE" : "BLANK",
+                    blankRole: hasLeftImage ? null : "PADDING",
+                    side: "LEFT",
+                  },
+                ],
+              },
+            },
+            include: { pages: true },
+          }),
+        );
+      }
       await tx.reading.create({
         data: {
           bookId: bunnyBook.id,
           readerId: dad.id,
           audioPath: bunnyAudio,
           durationSec: 9,
+          timingStatus: "READY",
+          timedLayoutRevision: 1,
           syncPoints: {
             create: bunnyPages.map((_page, pageIndex) => ({
               pageIndex,
               timeSec: pageIndex * 3,
+            })),
+          },
+          spreadCues: {
+            create: bunnySpreads.map((spread) => ({
+              spreadId: spread.id,
+              timeSec: spread.index * 6,
+              spreadIndexSnapshot: spread.index,
+              spreadSignature: spread.pages.map((page) => page.id).sort().join(":"),
             })),
           },
         },

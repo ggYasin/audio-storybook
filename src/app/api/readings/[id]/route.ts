@@ -3,14 +3,17 @@ import { prisma, notDeleted, serializableTransaction } from "@/lib/db";
 import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { readingUpdateSchema } from "@/lib/validation";
 import { serializeReadingDetail } from "@/lib/reading-serialize";
+import { readingDetailInclude } from "@/lib/book-query";
+import {
+  deriveSpreadCuesFromLegacy,
+  isReadyCueTimeline,
+  legacySyncPointsFromCues,
+  replaceSpreadCues,
+} from "@/lib/cues";
+import { assertBookRevision, expectedRevision } from "@/lib/revisions";
+import { refreshBookPublicationStatus } from "@/lib/spreads";
 
 type Ctx = { params: Promise<{ id: string }> };
-
-const detailInclude = {
-  reader: true,
-  syncPoints: { orderBy: { pageIndex: "asc" as const } },
-  book: { include: { _count: { select: { pages: true } } } },
-};
 
 // GET /api/readings/[id] — reading detail with sync points (for player + editors).
 export async function GET(_req: NextRequest, { params }: Ctx) {
@@ -20,7 +23,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     const { id } = await params;
     const reading = await prisma.reading.findFirst({
       where: { id, ...notDeleted },
-      include: detailInclude,
+      include: readingDetailInclude,
     });
     if (!reading) return jsonError(NOT_FOUND, 404);
     return ok(serializeReadingDetail(reading));
@@ -36,33 +39,73 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (denied) return denied;
   try {
     const { id } = await params;
-    const reading = await prisma.reading.findFirst({ where: { id, ...notDeleted } });
-    if (!reading) return jsonError(NOT_FOUND, 404);
-
     const body = await req.json().catch(() => ({}));
     const data = readingUpdateSchema.parse(body);
+    const expected = expectedRevision(req, data.expectedRevision);
 
-    if (data.readerId) {
-      const reader = await prisma.readerProfile.findFirst({
-        where: { id: data.readerId, ...notDeleted },
+    const result = await serializableTransaction(async (tx) => {
+      const current = await tx.reading.findFirst({
+        where: { id, ...notDeleted },
+        include: {
+          spreadCues: true,
+          book: {
+            include: {
+              spreads: {
+                orderBy: { index: "asc" },
+                include: { pages: { orderBy: { index: "asc" } } },
+              },
+            },
+          },
+        },
       });
-      if (!reader) return jsonError("راوی پیدا نشد.", 404);
-    }
+      if (!current) return { kind: "reading-missing" as const };
+      assertBookRevision(current.book.contentRevision, expected);
+      if (
+        data.readerId &&
+        !(await tx.readerProfile.findFirst({ where: { id: data.readerId, ...notDeleted } }))
+      ) {
+        return { kind: "reader-missing" as const };
+      }
 
-    await serializableTransaction(async (tx) => {
+      const nextDuration = data.durationSec ?? current.durationSec;
+      const submittedCues = data.cues
+        ? data.cues
+        : data.syncPoints
+          ? deriveSpreadCuesFromLegacy(current.book.spreads, data.syncPoints)
+          : undefined;
+      const legacy = data.cues
+        ? legacySyncPointsFromCues(current.book.spreads, data.cues)
+        : data.syncPoints;
+      const currentCues = current.spreadCues.flatMap((cue) =>
+        cue.spreadId ? [{ spreadId: cue.spreadId, timeSec: cue.timeSec }] : [],
+      );
+      const timingChanged = submittedCues !== undefined || data.durationSec !== undefined;
+      const ready = timingChanged
+        ? isReadyCueTimeline(
+            current.book.spreads,
+            submittedCues ?? currentCues,
+            nextDuration,
+          )
+        : false;
       await tx.reading.update({
         where: { id },
         data: {
           ...(data.readerId ? { readerId: data.readerId } : {}),
           ...(data.durationSec !== undefined ? { durationSec: data.durationSec } : {}),
+          ...(timingChanged
+            ? {
+                timingStatus: ready ? ("READY" as const) : ("DRAFT" as const),
+                timedLayoutRevision: current.book.layoutRevision,
+              }
+            : {}),
         },
       });
-      if (data.syncPoints) {
+      if (legacy) {
         // Replace the full sync-point set atomically.
         await tx.syncPoint.deleteMany({ where: { readingId: id } });
-        if (data.syncPoints.length > 0) {
+        if (legacy.length > 0) {
           await tx.syncPoint.createMany({
-            data: data.syncPoints.map((sp) => ({
+            data: legacy.map((sp) => ({
               readingId: id,
               pageIndex: sp.pageIndex,
               timeSec: sp.timeSec,
@@ -70,10 +113,26 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
           });
         }
       }
+      if (submittedCues) {
+        await replaceSpreadCues(tx, id, current.book.spreads, submittedCues);
+      }
+      await tx.book.update({
+        where: { id: current.bookId },
+        data: { contentRevision: { increment: 1 } },
+      });
+      await refreshBookPublicationStatus(tx, current.bookId);
+      return {
+        kind: "ok" as const,
+        reading: await tx.reading.findUniqueOrThrow({
+          where: { id },
+          include: readingDetailInclude,
+        }),
+      };
     });
 
-    const updated = await prisma.reading.findFirst({ where: { id }, include: detailInclude });
-    return ok(serializeReadingDetail(updated!));
+    if (result.kind === "reading-missing") return jsonError(NOT_FOUND, 404);
+    if (result.kind === "reader-missing") return jsonError("راوی پیدا نشد.", 404);
+    return ok(serializeReadingDetail(result.reading));
   } catch (err) {
     return handleError(err);
   }
@@ -87,7 +146,14 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
     const { id } = await params;
     const reading = await prisma.reading.findFirst({ where: { id, ...notDeleted } });
     if (!reading) return jsonError(NOT_FOUND, 404);
-    await prisma.reading.update({ where: { id }, data: { deletedAt: new Date() } });
+    await serializableTransaction(async (tx) => {
+      await tx.reading.update({ where: { id }, data: { deletedAt: new Date() } });
+      await tx.book.update({
+        where: { id: reading.bookId },
+        data: { contentRevision: { increment: 1 } },
+      });
+      await refreshBookPublicationStatus(tx, reading.bookId);
+    });
     return ok({ ok: true });
   } catch (err) {
     return handleError(err);

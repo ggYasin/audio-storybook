@@ -23,7 +23,11 @@ export default function BooksManagePage({ params }: { params: Promise<{ groupId:
 
   const submit = async () => {
     if (!name.trim()) return;
-    const book = await createBook.mutateAsync({ name: name.trim(), groupId });
+    const book = await createBook.mutateAsync({
+      name: name.trim(),
+      groupId,
+      pageMode: "SINGLE_PAGE",
+    });
     setAddOpen(false);
     setName("");
     router.push(`/parent/b/${book.id}`);

@@ -18,16 +18,26 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     const books = await prisma.book.findMany({
       where: { groupId: id, ...notDeleted },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      include: { _count: { select: { pages: true, readings: { where: notDeleted } } } },
+      include: {
+        _count: {
+          select: {
+            pages: { where: { kind: "IMAGE" } },
+            spreads: true,
+            readings: { where: notDeleted },
+          },
+        },
+      },
     });
 
     return ok({
       group: serializeGroup(
         group,
         books.length,
-        books.filter((book) => book._count.pages > 0 && book._count.readings > 0).length,
+        books.filter((book) => book.publicationStatus === "PUBLISHED").length,
       ),
-      books: books.map((b) => serializeBookSummary(b, b._count.pages, b._count.readings)),
+      books: books.map((b) =>
+        serializeBookSummary(b, b._count.pages, b._count.readings, b._count.spreads),
+      ),
     });
   } catch (err) {
     return handleError(err);

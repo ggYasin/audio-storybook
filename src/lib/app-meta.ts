@@ -9,9 +9,20 @@ export type AppChange = {
  * Human-facing release metadata. Keep this version aligned with package.json and prepend a
  * changelog entry before every commit; AGENTS.md documents the repository commit contract.
  */
-export const APP_VERSION = "1.4.1";
+export const APP_VERSION = "2.0.0";
 
 export const APP_CHANGELOG: readonly AppChange[] = [
+  {
+    version: "2.0.0",
+    date: "۱۴۰۵/۰۵/۲۸",
+    title: "کتاب واقعی در دست کودک",
+    changes: [
+      "حالت کودک کاملاً افقی شد و کتاب با نمای ثابت دوصفحه‌ای و ورق‌زدن طبیعی باز می‌شود",
+      "کتاب می‌تواند از عکس‌های تک‌صفحه یا دوصفحه‌ای ساخته شود و صفحهٔ خالی برای تنظیم جفت‌ها دارد",
+      "اسکنر تازه، عکس‌برداری پیاپی، تشخیص لبه و عطف، اصلاح زاویه، بهبود نور و ویرایش دوباره از اصل عکس را یک‌جا انجام می‌دهد",
+      "پیش‌نمایش دقیق کودک، انتشار کنترل‌شده، نگهداری درست زمان صدا و بستهٔ آفلاین مطمئن اضافه شد",
+    ],
+  },
   {
     version: "1.4.1",
     date: "۱۴۰۵/۰۵/۱۰",

@@ -87,7 +87,12 @@ export function useBook(id: string) {
 export function useCreateBook() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; description?: string; groupId?: string }) =>
+    mutationFn: (body: {
+      name: string;
+      description?: string;
+      groupId?: string;
+      pageMode: "SINGLE_PAGE" | "DOUBLE_SPREAD";
+    }) =>
       apiJson<BookDetailDTO>("/api/books", "POST", body),
     onSuccess: (book) => {
       qc.invalidateQueries({ queryKey: qk.group(book.groupId) });
@@ -100,7 +105,12 @@ export function useCreateBook() {
 export function useUpdateBook(groupId?: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; name?: string; description?: string }) =>
+    mutationFn: ({ id, ...body }: {
+      id: string;
+      name?: string;
+      description?: string;
+      expectedRevision?: number;
+    }) =>
       apiJson<BookDetailDTO>(`/api/books/${id}`, "PATCH", body),
     onSuccess: (book) => {
       qc.invalidateQueries({ queryKey: qk.book(book.id) });
@@ -125,9 +135,20 @@ export function useDeleteBook(groupId?: string) {
 export function useUploadCover() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, file }: { id: string; file: File }) => {
+    mutationFn: ({
+      id,
+      file,
+      expectedRevision,
+    }: {
+      id: string;
+      file: File;
+      expectedRevision?: number;
+    }) => {
       const fd = new FormData();
       fd.append("file", file);
+      if (expectedRevision !== undefined) {
+        fd.append("expectedRevision", String(expectedRevision));
+      }
       return apiForm<BookDetailDTO>(`/api/books/${id}/cover`, fd);
     },
     onSuccess: (book) => {
@@ -155,20 +176,85 @@ export function useAddPages() {
 export function useReorderPages() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, order }: { id: string; order: string[] }) =>
-      apiJson<BookDetailDTO>(`/api/books/${id}/pages`, "PATCH", { order }),
+    mutationFn: ({
+      id,
+      order,
+      expectedRevision,
+    }: {
+      id: string;
+      order: string[];
+      expectedRevision?: number;
+    }) =>
+      apiJson<BookDetailDTO>(`/api/books/${id}/layout`, "PATCH", {
+        order,
+        expectedRevision,
+      }),
     onSuccess: (book) => qc.invalidateQueries({ queryKey: qk.book(book.id) }),
+    onError: (_error, variables) =>
+      qc.invalidateQueries({ queryKey: qk.book(variables.id) }),
+  });
+}
+
+export function useAddBlankPage(bookId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      beforePageId,
+      expectedRevision,
+    }: {
+      beforePageId?: string | null;
+      expectedRevision?: number;
+    }) =>
+      apiJson<BookDetailDTO>(`/api/books/${bookId}/blanks`, "POST", {
+        beforePageId: beforePageId ?? null,
+        expectedRevision,
+      }),
+    onSuccess: (book) => {
+      qc.setQueryData(qk.book(bookId), book);
+      qc.invalidateQueries({ queryKey: qk.stories });
+    },
+    onError: () => qc.invalidateQueries({ queryKey: qk.book(bookId) }),
+  });
+}
+
+export function usePublishBook(bookId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (expectedRevision?: number) =>
+      apiJson<BookDetailDTO>(`/api/books/${bookId}/publish`, "POST", {
+        expectedRevision,
+      }),
+    onSuccess: (book) => {
+      qc.setQueryData(qk.book(bookId), book);
+      qc.invalidateQueries({ queryKey: qk.stories });
+      qc.invalidateQueries({ queryKey: qk.groups });
+    },
   });
 }
 
 export function useDeletePage(bookId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (pageId: string) => apiJson(`/api/pages/${pageId}`, "DELETE"),
+    mutationFn: ({
+      pageId,
+      expectedRevision,
+    }: {
+      pageId: string;
+      expectedRevision?: number;
+    }) =>
+      apiJson(
+        `/api/pages/${pageId}${
+          expectedRevision === undefined
+            ? ""
+            : `?expectedRevision=${encodeURIComponent(String(expectedRevision))}`
+        }`,
+        "DELETE",
+      ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.book(bookId) });
       qc.invalidateQueries({ queryKey: qk.stories });
     },
+    onError: () => qc.invalidateQueries({ queryKey: qk.book(bookId) }),
   });
 }
 
@@ -233,6 +319,7 @@ export function useCreateReading(bookId: string) {
             readerId: string;
             durationSec: number;
             syncPoints: unknown[];
+            cues?: { spreadId: string; timeSec: number }[];
             audioPath?: string;
           },
     ) => {
@@ -264,6 +351,48 @@ export function useUpdateReading(bookId: string) {
       qc.invalidateQueries({ queryKey: qk.book(bookId) });
       qc.invalidateQueries({ queryKey: qk.stories });
       qc.invalidateQueries({ queryKey: qk.reading(r.id) });
+    },
+  });
+}
+
+export function useSaveReadingCues(bookId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      cues,
+      durationSec,
+      expectedRevision,
+    }: {
+      id: string;
+      cues: { spreadId: string; timeSec: number }[];
+      durationSec?: number;
+      expectedRevision?: number;
+    }) =>
+      apiJson<ReadingDetailDTO>(`/api/readings/${id}/cues`, "PUT", {
+        cues,
+        durationSec,
+        expectedRevision,
+      }),
+    onSuccess: (reading) => {
+      qc.setQueryData(qk.reading(reading.id), reading);
+      qc.invalidateQueries({ queryKey: qk.book(bookId) });
+      qc.invalidateQueries({ queryKey: qk.stories });
+    },
+  });
+}
+
+export function usePublishReading(bookId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, expectedRevision }: { id: string; expectedRevision?: number }) =>
+      apiJson<ReadingDetailDTO>(`/api/readings/${id}/publish`, "POST", {
+        expectedRevision,
+      }),
+    onSuccess: (reading) => {
+      qc.setQueryData(qk.reading(reading.id), reading);
+      qc.invalidateQueries({ queryKey: qk.book(bookId) });
+      qc.invalidateQueries({ queryKey: qk.stories });
     },
   });
 }

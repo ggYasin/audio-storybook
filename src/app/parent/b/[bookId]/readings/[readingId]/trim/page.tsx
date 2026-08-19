@@ -13,7 +13,12 @@ import {
   enhancedTrimToWav,
   type AudioEnhancementOptions,
 } from "@/lib/audio";
-import { shiftSyncPoints } from "@/lib/sync";
+import { shiftSpreadCues } from "@/lib/sync";
+import {
+  compileChildSpreads,
+  compileSpreadCues,
+  legacyPageIndexForSpread,
+} from "@/lib/childBook";
 import { toFa } from "@/lib/persian";
 import { t } from "@/lib/strings";
 
@@ -45,6 +50,7 @@ export default function EditTrimPage({
   const [previewUrl, setPreviewUrl] = useState("");
   const [previewGainDb, setPreviewGainDb] = useState(0);
   const previewUrlRef = useRef("");
+  const spreads = useMemo(() => (book ? compileChildSpreads(book) : []), [book]);
 
   const currentAnalysis = useMemo(() => {
     if (!buffer) return null;
@@ -131,11 +137,25 @@ export default function EditTrimPage({
         enhancement,
       );
       const duration = trim.end - trim.start;
-      const shifted = shiftSyncPoints(reading.syncPoints, trim.start, duration, book.pages.length);
+      const currentCues = compileSpreadCues(reading, spreads, book.pageMode);
+      const shiftedCues = shiftSpreadCues(
+        currentCues,
+        trim.start,
+        duration,
+        spreads.map((spread) => spread.id),
+      );
+      const shifted = shiftedCues.map((cue) => ({
+        pageIndex: legacyPageIndexForSpread(cue.spreadIndex, book.pageMode, spreads),
+        timeSec: cue.timeSec,
+      }));
       const fd = new FormData();
       fd.append("audio", blob, "reading.wav");
       fd.append("durationSec", String(duration));
       fd.append("syncPoints", JSON.stringify(shifted));
+      fd.append(
+        "cues",
+        JSON.stringify(shiftedCues.map(({ spreadId, timeSec }) => ({ spreadId, timeSec }))),
+      );
       await retrim.mutateAsync({ id: readingId, fd });
       router.replace(`/parent/b/${bookId}`);
     } catch (e) {

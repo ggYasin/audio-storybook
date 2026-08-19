@@ -4,14 +4,11 @@ import { ok, requireAuth, handleError, jsonError, NOT_FOUND } from "@/lib/api";
 import { saveMedia, deleteMedia } from "@/lib/media";
 import { serializeReadingDetail } from "@/lib/reading-serialize";
 import { readingCreateSchema } from "@/lib/validation";
+import { readingDetailInclude } from "@/lib/book-query";
+import { deriveSpreadCuesFromLegacy, isReadyCueTimeline, replaceSpreadCues } from "@/lib/cues";
+import { refreshBookPublicationStatus } from "@/lib/spreads";
 
 type Ctx = { params: Promise<{ id: string }> };
-
-const detailInclude = {
-  reader: true,
-  syncPoints: { orderBy: { pageIndex: "asc" as const } },
-  book: { include: { _count: { select: { pages: true } } } },
-};
 
 // POST /api/readings/[id]/retrim — replace the audio with a freshly-trimmed file (multipart):
 //   fields: audio (File), durationSec, syncPoints (JSON, already shifted client-side).
@@ -21,7 +18,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (denied) return denied;
   try {
     const { id } = await params;
-    const reading = await prisma.reading.findFirst({ where: { id, ...notDeleted } });
+    const reading = await prisma.reading.findFirst({
+      where: { id, ...notDeleted },
+      select: { id: true },
+    });
     if (!reading) return jsonError(NOT_FOUND, 404);
 
     const form = await req.formData();
@@ -35,28 +35,70 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     });
 
     const newAudioPath = await saveMedia("audio", audio);
-    const oldAudioPath = reading.audioPath;
 
-    await serializableTransaction(async (tx) => {
-      await tx.reading.update({
-        where: { id },
-        data: { audioPath: newAudioPath, durationSec: parsed.durationSec },
-      });
-      await tx.syncPoint.deleteMany({ where: { readingId: id } });
-      if (parsed.syncPoints.length > 0) {
-        await tx.syncPoint.createMany({
-          data: parsed.syncPoints.map((sp) => ({
-            readingId: id,
-            pageIndex: sp.pageIndex,
-            timeSec: sp.timeSec,
-          })),
+    let result;
+    try {
+      result = await serializableTransaction(async (tx) => {
+        const current = await tx.reading.findFirst({
+          where: { id, ...notDeleted },
+          include: {
+            book: {
+              include: {
+                spreads: {
+                  orderBy: { index: "asc" },
+                  include: { pages: { orderBy: { index: "asc" } } },
+                },
+              },
+            },
+          },
         });
-      }
-    });
+        if (!current) return null;
+        const cues = deriveSpreadCuesFromLegacy(current.book.spreads, parsed.syncPoints);
+        const ready = isReadyCueTimeline(current.book.spreads, cues, parsed.durationSec);
+        await tx.reading.update({
+          where: { id },
+          data: {
+            audioPath: newAudioPath,
+            durationSec: parsed.durationSec,
+            timingStatus: ready ? "READY" : "DRAFT",
+            timedLayoutRevision: current.book.layoutRevision,
+          },
+        });
+        await tx.syncPoint.deleteMany({ where: { readingId: id } });
+        if (parsed.syncPoints.length > 0) {
+          await tx.syncPoint.createMany({
+            data: parsed.syncPoints.map((sp) => ({
+              readingId: id,
+              pageIndex: sp.pageIndex,
+              timeSec: sp.timeSec,
+            })),
+          });
+        }
+        await replaceSpreadCues(tx, id, current.book.spreads, cues);
+        await tx.book.update({
+          where: { id: current.bookId },
+          data: { contentRevision: { increment: 1 } },
+        });
+        await refreshBookPublicationStatus(tx, current.bookId);
+        return {
+          oldAudioPath: current.audioPath,
+          reading: await tx.reading.findUniqueOrThrow({
+            where: { id },
+            include: readingDetailInclude,
+          }),
+        };
+      });
+    } catch (error) {
+      await deleteMedia(newAudioPath);
+      throw error;
+    }
 
-    await deleteMedia(oldAudioPath);
-    const updated = await prisma.reading.findFirst({ where: { id }, include: detailInclude });
-    return ok(serializeReadingDetail(updated!));
+    if (!result) {
+      await deleteMedia(newAudioPath);
+      return jsonError(NOT_FOUND, 404);
+    }
+    await deleteMedia(result.oldAudioPath);
+    return ok(serializeReadingDetail(result.reading));
   } catch (err) {
     return handleError(err);
   }

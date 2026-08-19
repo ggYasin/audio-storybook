@@ -37,7 +37,12 @@ export async function apiGet<T>(url: string): Promise<T> {
 
     if (typeof window !== "undefined" && "caches" in window) {
       try {
-        const cachedResponse = await caches.match(url);
+        const pathname = new URL(url, window.location.origin).pathname;
+        const packageDetail = /^\/api\/(?:books|readings)\/[^/]+$/.test(pathname);
+        // Never search every cache: a leftover V1 or precache response can carry page-level
+        // timing that is incompatible with the spread-first reader.
+        const cache = await caches.open(packageDetail ? "api-data-v2" : "api-runtime-v2");
+        const cachedResponse = await cache.match(url);
         if (cachedResponse && cachedResponse.ok) {
           return (await cachedResponse.json()) as T;
         }

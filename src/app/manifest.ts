@@ -12,8 +12,9 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     id: "/",
     display: "standalone",
-    // Auto-rotate off by default; the in-app rotate offer opts into landscape deliberately.
-    orientation: "portrait",
+    // Parent capture/edit routes must rotate naturally. Child screens request a route-scoped
+    // landscape lock and use a portrait gate when the platform cannot honor that request.
+    orientation: "any",
     background_color: "#FCF6EC",
     theme_color: "#FCF6EC",
     categories: ["education", "entertainment", "kids"],
